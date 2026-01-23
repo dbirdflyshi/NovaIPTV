@@ -24,6 +24,7 @@ function createWindow(): void {
     }
   })
 
+  
   // Global Header Interception to bypass Provider blocks
   mainWindow.webContents.session.webRequest.onBeforeSendHeaders(
     { urls: ['*://*/*'] },
