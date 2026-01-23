@@ -21,6 +21,7 @@ const Settings: React.FC = () => {
     const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error'>('idle');
     const [updateProgress, setUpdateProgress] = useState<number>(0);
     const [updateMessage, setUpdateMessage] = useState<string>('');
+    const [appVersion, setAppVersion] = useState<string>('');
 
     useEffect(() => {
         if (!isElectron()) return;
@@ -37,6 +38,9 @@ const Settings: React.FC = () => {
                 setUpdateMessage(`Version ${info.version} available`);
             }
         });
+        if (isElectron()) {
+            window.electron.ipcRenderer.invoke('get-version').then(setAppVersion);
+        }
 
         return () => {
             unsubscribe();
@@ -362,7 +366,7 @@ const Settings: React.FC = () => {
                 <footer className="pt-20 pb-10 flex flex-col items-center space-y-4 border-t border-white/5">
                     <div className="flex items-center space-x-3 text-zinc-800">
                         <Zap size={16} />
-                        <span className="text-[10px] font-black uppercase tracking-[0.5em]">Nova Engine v2.4.1</span>
+                        <span className="text-[10px] font-black uppercase tracking-[0.5em]">Nova Engine v{appVersion || '...'}</span>
                     </div>
                 </footer>
             </div>

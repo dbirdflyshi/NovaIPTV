@@ -169,6 +169,10 @@ app.whenReady().then(() => {
     shell.openExternal(url);
   });
 
+  ipcMain.handle('get-version', () => {
+    return app.getVersion()
+  })
+
   createWindow()
 
   app.on('activate', function () {
