@@ -46,11 +46,13 @@ const Settings: React.FC = () => {
     const checkForUpdates = async () => {
         if (!isElectron()) return;
         setUpdateStatus('checking');
+        setUpdateMessage('');
         try {
             await window.electron.ipcRenderer.invoke('check-for-updates');
-        } catch {
+        } catch (error: any) {
+            console.error('[Settings] Check for updates failed:', error);
             setUpdateStatus('error');
-            setUpdateMessage('Failed to check for updates');
+            setUpdateMessage(error.message || 'Failed to check for updates');
         }
     };
 
@@ -58,9 +60,10 @@ const Settings: React.FC = () => {
         if (!isElectron()) return;
         try {
             await window.electron.ipcRenderer.invoke('download-update');
-        } catch {
+        } catch (error: any) {
+            console.error('[Settings] Download failed:', error);
             setUpdateStatus('error');
-            setUpdateMessage('Failed to start download');
+            setUpdateMessage(error.message || 'Failed to start download');
         }
     };
 

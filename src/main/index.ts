@@ -2,10 +2,17 @@ import { app, shell, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { autoUpdater } from 'electron-updater'
+import log from 'electron-log'
 import axios from 'axios'
 import icon from '../../resources/icon.png?asset'
 
-const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+autoUpdater.logger = log
+if (autoUpdater.logger && 'transports' in autoUpdater.logger) {
+  ;(autoUpdater.logger as any).transports.file.level = 'info'
+}
+
+const BROWSER_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
 function createWindow(): void {
   // Create the browser window.
@@ -36,8 +43,12 @@ function createWindow(): void {
       requestHeaders['Accept-Language'] = 'en-US,en;q=0.9';
 
       // 2. Handle YouTube/Google differently
-      if (details.url.includes('youtube.com') || details.url.includes('youtube-nocookie.com') || 
-          details.url.includes('google.com') || details.url.includes('googlevideo.com')) {
+      if (
+        details.url.includes('youtube.com') ||
+        details.url.includes('youtube-nocookie.com') ||
+        details.url.includes('google.com') ||
+        details.url.includes('googlevideo.com')
+      ) {
         
         // Force YouTube to think it's playing on its own domain to bypass embed restrictions
         requestHeaders['Origin'] = 'https://www.youtube.com';
@@ -168,15 +179,35 @@ app.whenReady().then(() => {
 
   // Auto-Update Handlers
   ipcMain.handle('check-for-updates', async () => {
-    return await autoUpdater.checkForUpdates()
+    try {
+      console.log('[Updater] Checking for updates...')
+      return await autoUpdater.checkForUpdates()
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : String(error)
+      console.error('[Updater Error] Check failed:', msg)
+      throw error
+    }
   })
 
   ipcMain.handle('download-update', async () => {
-    return await autoUpdater.downloadUpdate()
+    try {
+      console.log('[Updater] Starting download...')
+      return await autoUpdater.downloadUpdate()
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : String(error)
+      console.error('[Updater Error] Download failed:', msg)
+      throw error
+    }
   })
 
   ipcMain.handle('install-update', () => {
-    autoUpdater.quitAndInstall()
+    try {
+      console.log('[Updater] Quitting and installing...')
+      autoUpdater.quitAndInstall()
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : String(error)
+      console.error('[Updater Error] Install failed:', msg)
+    }
   })
 
   // Auto-Update Events

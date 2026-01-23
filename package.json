@@ -1,6 +1,6 @@
 {
   "name": "nova-iptv",
-  "version": "1.0.3",
+  "version": "1.0.5",
   "description": "Nova IPTV - High Performance IPTV Player",
   "main": "./out/main/index.js",
   "author": "Nova Team",
@@ -32,6 +32,7 @@
     "@electron-toolkit/utils": "^4.0.0",
     "axios": "^1.13.2",
     "clsx": "^2.1.1",
+    "electron-log": "^5.4.3",
     "electron-updater": "^6.7.3",
     "framer-motion": "^12.28.1",
     "hls.js": "^1.6.15",
