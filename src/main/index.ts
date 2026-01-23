@@ -1,6 +1,7 @@
 import { app, shell, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
+import { autoUpdater } from 'electron-updater'
 import axios from 'axios'
 import icon from '../../resources/icon.png?asset'
 
@@ -58,6 +59,8 @@ function createWindow(): void {
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
+    // Check for updates on startup
+    autoUpdater.checkForUpdatesAndNotify()
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
@@ -160,6 +163,44 @@ app.whenReady().then(() => {
     // On macOS it's common to re-create a window in the app when the
     // dock icon is clicked and there are no other windows open.
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+
+  // Auto-Update Handlers
+  ipcMain.handle('check-for-updates', async () => {
+    return await autoUpdater.checkForUpdates()
+  })
+
+  ipcMain.handle('download-update', async () => {
+    return await autoUpdater.downloadUpdate()
+  })
+
+  ipcMain.handle('install-update', () => {
+    autoUpdater.quitAndInstall()
+  })
+
+  // Auto-Update Events
+  autoUpdater.on('checking-for-update', () => {
+    BrowserWindow.getAllWindows()[0]?.webContents.send('update-status', 'checking')
+  })
+
+  autoUpdater.on('update-available', (info) => {
+    BrowserWindow.getAllWindows()[0]?.webContents.send('update-status', 'available', info)
+  })
+
+  autoUpdater.on('update-not-available', () => {
+    BrowserWindow.getAllWindows()[0]?.webContents.send('update-status', 'not-available')
+  })
+
+  autoUpdater.on('error', (err) => {
+    BrowserWindow.getAllWindows()[0]?.webContents.send('update-status', 'error', err.message)
+  })
+
+  autoUpdater.on('download-progress', (progressObj) => {
+    BrowserWindow.getAllWindows()[0]?.webContents.send('update-status', 'downloading', progressObj)
+  })
+
+  autoUpdater.on('update-downloaded', () => {
+    BrowserWindow.getAllWindows()[0]?.webContents.send('update-status', 'downloaded')
   })
 })
 

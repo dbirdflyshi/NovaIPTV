@@ -1,6 +1,7 @@
-import { Settings as SettingsIcon, Globe, Zap, Users, Palette, Plus, Trash2 } from 'lucide-react';
+import { Settings as SettingsIcon, Globe, Zap, Users, Palette, Plus, Trash2, RefreshCcw, Download, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
-import { isMobile } from '../utils/platform';
+import { isMobile, isElectron } from '../utils/platform';
+import { useState, useEffect } from 'react';
 
 const Settings: React.FC = () => {
     const {
@@ -16,6 +17,57 @@ const Settings: React.FC = () => {
         setUiScale,
         uiScale
     } = useAppStore();
+
+    const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error'>('idle');
+    const [updateProgress, setUpdateProgress] = useState<number>(0);
+    const [updateMessage, setUpdateMessage] = useState<string>('');
+
+    useEffect(() => {
+        if (!isElectron()) return;
+
+        const unsubscribe = window.electron.ipcRenderer.on('update-status', (_event, status, info) => {
+            setUpdateStatus(status);
+            if (status === 'downloading' && info) {
+                setUpdateProgress(info.percent);
+            }
+            if (status === 'error' && info) {
+                setUpdateMessage(info);
+            }
+            if (status === 'available' && info) {
+                setUpdateMessage(`Version ${info.version} available`);
+            }
+        });
+
+        return () => {
+            unsubscribe();
+        };
+    }, []);
+
+    const checkForUpdates = async () => {
+        if (!isElectron()) return;
+        setUpdateStatus('checking');
+        try {
+            await window.electron.ipcRenderer.invoke('check-for-updates');
+        } catch (error) {
+            setUpdateStatus('error');
+            setUpdateMessage('Failed to check for updates');
+        }
+    };
+
+    const downloadUpdate = async () => {
+        if (!isElectron()) return;
+        try {
+            await window.electron.ipcRenderer.invoke('download-update');
+        } catch (error) {
+            setUpdateStatus('error');
+            setUpdateMessage('Failed to start download');
+        }
+    };
+
+    const installUpdate = () => {
+        if (!isElectron()) return;
+        window.electron.ipcRenderer.invoke('install-update');
+    };
 
     return (
         <div className={`flex-1 h-full bg-[#0a0a0c] overflow-y-auto custom-scrollbar ${isMobile() ? 'p-6' : 'p-10'}`}>
@@ -209,7 +261,99 @@ const Settings: React.FC = () => {
                         </div>
                     </section>
 
-                    {/* Removed System & Security Section */}
+                    {/* Update Management Section */}
+                    {isElectron() && (
+                        <section className="glass-surface rounded-[32px] border border-white/5 overflow-hidden">
+                            <div className="p-8 border-b border-white/5 flex items-center justify-between bg-gradient-to-r from-teal-600/5 to-transparent">
+                                <div className="flex items-center space-x-4">
+                                    <div className="p-3 bg-teal-600/10 rounded-xl">
+                                        <RefreshCcw className={`text-teal-500 ${updateStatus === 'checking' ? 'animate-spin' : ''}`} size={20} />
+                                    </div>
+                                    <div>
+                                        <h2 className="text-xl font-black text-white uppercase tracking-tight">Software Updates</h2>
+                                        <p className="text-xs font-bold text-zinc-500 uppercase tracking-widest mt-1">Keep Nova IPTV up to date</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="p-8 space-y-6">
+                                <div className="flex items-center justify-between p-6 bg-white/5 border border-white/5 rounded-[24px]">
+                                    <div className="flex items-center space-x-4">
+                                        {updateStatus === 'idle' && <RefreshCcw className="text-zinc-500" size={24} />}
+                                        {updateStatus === 'checking' && <RefreshCcw className="text-blue-500 animate-spin" size={24} />}
+                                        {updateStatus === 'available' && <Download className="text-theme animate-bounce" size={24} />}
+                                        {updateStatus === 'not-available' && <CheckCircle2 className="text-emerald-500" size={24} />}
+                                        {updateStatus === 'downloading' && <div className="relative w-6 h-6 border-2 border-zinc-700 rounded-full flex items-center justify-center">
+                                            <div className="absolute inset-0 border-2 border-theme rounded-full border-t-transparent animate-spin" />
+                                        </div>}
+                                        {updateStatus === 'downloaded' && <CheckCircle2 className="text-emerald-500" size={24} />}
+                                        {updateStatus === 'error' && <AlertCircle className="text-red-500" size={24} />}
+
+                                        <div>
+                                            <h4 className="text-white font-black uppercase tracking-tight">
+                                                {updateStatus === 'idle' && 'No update check performed'}
+                                                {updateStatus === 'checking' && 'Checking for updates...'}
+                                                {updateStatus === 'available' && 'New Update Available'}
+                                                {updateStatus === 'not-available' && 'You are up to date!'}
+                                                {updateStatus === 'downloading' && 'Downloading Update...'}
+                                                {updateStatus === 'downloaded' && 'Update Ready to Install'}
+                                                {updateStatus === 'error' && 'Check Failed'}
+                                            </h4>
+                                            <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mt-0.5">
+                                                {updateStatus === 'idle' && 'Click the button to scan for new versions'}
+                                                {updateStatus === 'not-available' && 'Running Nova Engine v2.4.1'}
+                                                {updateStatus === 'available' && updateMessage}
+                                                {updateStatus === 'downloading' && `${Math.round(updateProgress)}% completed`}
+                                                {updateStatus === 'error' && updateMessage}
+                                                {updateStatus === 'downloaded' && 'Restart the app to apply the update'}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex items-center space-x-3">
+                                        {updateStatus === 'available' && (
+                                            <button
+                                                onClick={downloadUpdate}
+                                                className="px-6 py-2.5 bg-theme text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:brightness-110 transition-all flex items-center space-x-2"
+                                                style={{ backgroundColor: 'var(--theme-primary)' }}
+                                            >
+                                                <Download size={14} />
+                                                <span>Download Now</span>
+                                            </button>
+                                        )}
+                                        {updateStatus === 'downloaded' && (
+                                            <button
+                                                onClick={installUpdate}
+                                                className="px-6 py-2.5 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-emerald-500 transition-all flex items-center space-x-2"
+                                            >
+                                                <RefreshCcw size={14} />
+                                                <span>Restart to Install</span>
+                                            </button>
+                                        )}
+                                        {(updateStatus === 'idle' || updateStatus === 'not-available' || updateStatus === 'error') && (
+                                            <button
+                                                onClick={checkForUpdates}
+                                                disabled={updateStatus === 'checking'}
+                                                className="px-6 py-2.5 bg-white/10 hover:bg-white/20 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2"
+                                            >
+                                                <RefreshCcw size={14} className={updateStatus === 'checking' ? 'animate-spin' : ''} />
+                                                <span>{updateStatus === 'checking' ? 'Checking...' : 'Check for Updates'}</span>
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {updateStatus === 'downloading' && (
+                                    <div className="w-full bg-white/5 rounded-full h-1.5 overflow-hidden">
+                                        <div
+                                            className="h-full bg-theme transition-all duration-300"
+                                            style={{ width: `${updateProgress}%`, backgroundColor: 'var(--theme-primary)' }}
+                                        />
+                                    </div>
+                                )}
+                            </div>
+                        </section>
+                    )}
                 </div>
 
                 <footer className="pt-20 pb-10 flex flex-col items-center space-y-4 border-t border-white/5">
