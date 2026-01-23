@@ -103,7 +103,7 @@ const Settings: React.FC = () => {
                                     <div key={account.connectionName} className={`flex items-center justify-between p-4 rounded-2xl border transition-all ${session?.connectionName === account.connectionName ? 'bg-white/10 border-white/20' : 'bg-white/5 border-white/5 opacity-60'}`}>
                                         <div className="flex items-center space-x-4">
                                             <div className="w-10 h-10 bg-black/40 rounded-full flex items-center justify-center font-black text-lg italic text-white" style={{ color: session?.connectionName === account.connectionName ? 'var(--theme-primary)' : 'white' }}>
-                                                {account.connectionName[0].toUpperCase()}
+                                                {account.connectionName?.charAt(0).toUpperCase() || '?'}
                                             </div>
                                             <div>
                                                 <h4 className="font-bold text-white">{account.connectionName}</h4>
