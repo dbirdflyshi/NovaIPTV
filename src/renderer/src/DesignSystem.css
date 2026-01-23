@@ -1,0 +1,102 @@
+:root {
+  --nova-red: #dc2626;
+  --theme-primary: var(--nova-red);
+  --bg-primary: #050505;
+  --bg-secondary: #0a0a0c;
+  --surface: #121214;
+
+  --text-primary: #ffffff;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  --surface-glass: rgba(255, 255, 255, 0.05);
+  --border-glass: rgba(255, 255, 255, 0.1);
+  --hover-glass: rgba(255, 255, 255, 0.08);
+
+  --shadow-premium: 0 10px 30px -5px rgba(0, 0, 0, 0.5);
+  --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.text-theme {
+  color: var(--theme-primary) !important;
+}
+
+.bg-theme {
+  background-color: var(--theme-primary) !important;
+}
+
+.border-theme {
+  border-color: var(--theme-primary) !important;
+}
+
+.shadow-theme {
+  box-shadow: 0 0 20px -5px var(--theme-primary);
+}
+
+.ring-theme {
+  --tw-ring-color: var(--theme-primary) !important;
+}
+
+.text-accent-red {
+  color: var(--theme-primary) !important;
+}
+
+.bg-accent-red {
+  background-color: var(--theme-primary) !important;
+}
+
+.border-accent-red {
+  border-color: var(--theme-primary) !important;
+}
+
+.fill-accent-red {
+  fill: var(--theme-primary) !important;
+}
+
+body {
+  margin: 0;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--bg-tertiary);
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+.glass-surface {
+  background: var(--surface-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-glass);
+}
+
+
+.card-premium {
+  border-radius: 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-glass);
+  transition: var(--transition-smooth);
+  overflow: hidden;
+}
+
+.card-premium:hover {
+  transform: scale(1.02);
+  border-color: rgba(255, 255, 255, 0.2);
+  z-index: 10;
+}

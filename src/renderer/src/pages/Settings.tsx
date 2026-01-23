@@ -1,0 +1,226 @@
+import { Settings as SettingsIcon, Globe, Zap, Users, Palette, Plus, Trash2 } from 'lucide-react';
+import { useAppStore } from '../store/useAppStore';
+import { isMobile } from '../utils/platform';
+
+const Settings: React.FC = () => {
+    const {
+        session,
+        accounts,
+        themeColor,
+        latinOnly,
+        setLatinOnly,
+        switchAccount,
+        removeAccount,
+        setThemeColor,
+        setIsAddingAccount,
+        setUiScale,
+        uiScale
+    } = useAppStore();
+
+    return (
+        <div className={`flex-1 h-full bg-[#0a0a0c] overflow-y-auto custom-scrollbar ${isMobile() ? 'p-6' : 'p-10'}`}>
+            <div className="max-w-4xl mx-auto space-y-12">
+                <header className="space-y-2">
+                    <div className="flex items-center space-x-4">
+                        <div className="w-12 h-12 bg-white/5 rounded-2xl flex items-center justify-center border border-white/10 shadow-2xl">
+                            <SettingsIcon className="text-theme" size={24} />
+                        </div>
+                        <h1 className="text-4xl font-black text-white uppercase tracking-tighter italic">Settings</h1>
+                    </div>
+                    <p className="text-zinc-500 font-medium ml-16">Configure Nova IPTV for your perfect viewing experience</p>
+                </header>
+
+                <div className="grid gap-8">
+                    {/* Accounts Section */}
+                    <section className="glass-surface rounded-[32px] border border-white/5 overflow-hidden">
+                        <div className="p-8 border-b border-white/5 flex items-center justify-between bg-gradient-to-r from-blue-600/5 to-transparent">
+                            <div className="flex items-center space-x-4">
+                                <div className="p-3 bg-blue-600/10 rounded-xl">
+                                    <Users className="text-blue-500" size={20} />
+                                </div>
+                                <div>
+                                    <h2 className="text-xl font-black text-white uppercase tracking-tight">Account Management</h2>
+                                    <p className="text-xs font-bold text-zinc-500 uppercase tracking-widest mt-1">Manage multiple XStream playlists</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="p-8 space-y-6">
+                            <div className="grid gap-4">
+                                {accounts.map((account) => (
+                                    <div key={account.connectionName} className={`flex items-center justify-between p-4 rounded-2xl border transition-all ${session?.connectionName === account.connectionName ? 'bg-white/10 border-white/20' : 'bg-white/5 border-white/5 opacity-60'}`}>
+                                        <div className="flex items-center space-x-4">
+                                            <div className="w-10 h-10 bg-black/40 rounded-full flex items-center justify-center font-black text-lg italic text-white" style={{ color: session?.connectionName === account.connectionName ? 'var(--theme-primary)' : 'white' }}>
+                                                {account.connectionName[0].toUpperCase()}
+                                            </div>
+                                            <div>
+                                                <h4 className="font-bold text-white">{account.connectionName}</h4>
+                                                <p className="text-[10px] text-zinc-500 font-mono uppercase truncate max-w-[200px]">{account.url}</p>
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center space-x-2">
+                                            {session?.connectionName !== account.connectionName && (
+                                                <button
+                                                    onClick={() => switchAccount(account.connectionName)}
+                                                    className="px-4 py-2 bg-white/10 hover:bg-white/20 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all"
+                                                >
+                                                    Switch
+                                                </button>
+                                            )}
+                                            <button
+                                                onClick={() => removeAccount(account.connectionName)}
+                                                className="p-2 text-zinc-500 hover:text-theme transition-colors"
+                                            >
+                                                <Trash2 size={16} />
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                            <button
+                                onClick={() => setIsAddingAccount(true)}
+                                className="w-full flex items-center justify-center space-x-3 p-4 bg-white/5 hover:bg-white/10 border border-dashed border-white/10 rounded-2xl text-zinc-400 hover:text-white transition-all group"
+                            >
+                                <Plus size={20} className="group-hover:rotate-90 transition-transform" />
+                                <span className="font-bold uppercase tracking-widest text-xs">Add New Connection</span>
+                            </button>
+                        </div>
+                    </section>
+
+                    {/* Theme Customization */}
+                    <section className="glass-surface rounded-[32px] border border-white/5 overflow-hidden">
+                        <div className="p-8 border-b border-white/5 flex items-center justify-between bg-gradient-to-r from-purple-600/5 to-transparent">
+                            <div className="flex items-center space-x-4">
+                                <div className="p-3 bg-purple-600/10 rounded-xl">
+                                    <Palette className="text-purple-500" size={20} />
+                                </div>
+                                <div>
+                                    <h2 className="text-xl font-black text-white uppercase tracking-tight">Appearance</h2>
+                                    <p className="text-xs font-bold text-zinc-500 uppercase tracking-widest mt-1">Customize your brand identity</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="p-8 space-y-8">
+                            <div className="space-y-4">
+                                <h3 className="text-white font-black uppercase tracking-widest text-xs italic">Brand Color</h3>
+                                <div className="flex flex-wrap gap-4">
+                                    {[
+                                        { name: 'Nova Red', color: '#dc2626' },
+                                        { name: 'Electric Blue', color: '#2563eb' },
+                                        { name: 'Emerald', color: '#059669' },
+                                        { name: 'Vibrant Orange', color: '#ea580c' },
+                                        { name: 'Amethyst', color: '#9333ea' },
+                                        { name: 'Cyberpunk Pink', color: '#db2777' },
+                                    ].map((c) => (
+                                        <button
+                                            key={c.color}
+                                            onClick={() => setThemeColor(c.color)}
+                                            className={`group relative flex items-center space-x-3 p-3 rounded-2xl border transition-all ${themeColor === c.color ? 'bg-white/10 border-white/20 shadow-[0_0_20px_rgba(255,255,255,0.05)]' : 'bg-white/5 border-white/5 hover:border-white/10'}`}
+                                        >
+                                            <div
+                                                className="w-8 h-8 rounded-xl shadow-lg transition-transform group-hover:scale-110"
+                                                style={{ backgroundColor: c.color }}
+                                            />
+                                            <span className="text-[10px] font-black uppercase tracking-widest pr-2">{c.name}</span>
+                                            {themeColor === c.color && (
+                                                <div className="absolute -top-1 -right-1 w-3 h-3 bg-white rounded-full flex items-center justify-center">
+                                                    <div className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: c.color }} />
+                                                </div>
+                                            )}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="space-y-6 pt-4 border-t border-white/5">
+                                <div className="flex items-center justify-between">
+                                    <div>
+                                        <h3 className="text-white font-black uppercase tracking-widest text-xs italic">Display Resolution (UI Scale)</h3>
+                                        <p className="text-[10px] font-medium text-zinc-500 uppercase tracking-widest mt-1">Adjust the overall size of the interface for bigger screens.</p>
+                                    </div>
+                                    <div className="px-4 py-2 bg-theme/10 rounded-xl border border-theme/20">
+                                        <span className="text-theme font-black text-xs uppercase italic">{Math.round(uiScale * 100)}%</span>
+                                    </div>
+                                </div>
+
+                                <div className="space-y-4">
+                                    <input
+                                        type="range"
+                                        min="0.8"
+                                        max="1.2"
+                                        step="0.05"
+                                        value={uiScale}
+                                        onChange={(e) => setUiScale(parseFloat(e.target.value))}
+                                        className="w-full h-2 bg-white/5 rounded-full appearance-none cursor-pointer accent-theme hover:bg-white/10 transition-all border border-white/5"
+                                    />
+                                    <div className="flex items-center justify-between px-1">
+                                        <div className="flex flex-col items-start space-y-1">
+                                            <span className="text-[10px] font-black text-zinc-600 uppercase">Condensed</span>
+                                            <span className="text-[8px] font-bold text-zinc-700 uppercase">80%</span>
+                                        </div>
+                                        <div className="flex flex-col items-center space-y-1">
+                                            <span className="text-[10px] font-black text-zinc-500 uppercase">Standard</span>
+                                            <span className="text-[8px] font-bold text-zinc-700 uppercase">100%</span>
+                                        </div>
+                                        <div className="flex flex-col items-end space-y-1">
+                                            <span className="text-[10px] font-black text-zinc-600 uppercase">Large</span>
+                                            <span className="text-[8px] font-bold text-zinc-700 uppercase">120%</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* Content Section */}
+                    <section className="glass-surface rounded-[32px] border border-white/5 overflow-hidden">
+                        <div className="p-8 border-b border-white/5 flex items-center justify-between bg-gradient-to-r from-theme/5 to-transparent">
+                            <div className="flex items-center space-x-4">
+                                <div className="p-3 bg-theme/10 rounded-xl" style={{ backgroundColor: 'var(--theme-primary)1a' }}>
+                                    <Globe className="text-theme" size={20} />
+                                </div>
+                                <div>
+                                    <h2 className="text-xl font-black text-white uppercase tracking-tight">Content Filtering</h2>
+                                    <p className="text-xs font-bold text-zinc-500 uppercase tracking-widest mt-1">Language & Regional settings</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="p-8 space-y-8">
+                            <div className="flex items-center justify-between group">
+                                <div className="space-y-1">
+                                    <div className="flex items-center space-x-2">
+                                        <h3 className="text-white font-black uppercase tracking-widest text-sm italic">Filter Non-Latin Alphabets</h3>
+                                        <span className="text-[8px] font-black px-1.5 py-0.5 bg-theme text-white rounded" style={{ backgroundColor: 'var(--theme-primary)' }}>BETA</span>
+                                    </div>
+                                    <p className="text-zinc-500 text-xs font-medium max-w-md italic uppercase">
+                                        Hide content with titles written in non-Latin scripts (e.g., Arabic, Cyrillic, Japanese, Chinese).
+                                    </p>
+                                </div>
+                                <button
+                                    onClick={() => setLatinOnly(!latinOnly)}
+                                    className={`relative w-16 h-8 rounded-full transition-all duration-500 border overflow-hidden ${latinOnly ? 'border-transparent shadow-[0_0_20px_rgba(255,255,255,0.1)]' : 'bg-white/5 border-white/10'}`}
+                                    style={{ backgroundColor: latinOnly ? 'var(--theme-primary)' : 'transparent' }}
+                                >
+                                    <div className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-white transition-all duration-500 transform ${latinOnly ? 'translate-x-8 shadow-lg' : 'translate-x-0'}`} />
+                                </button>
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* Removed System & Security Section */}
+                </div>
+
+                <footer className="pt-20 pb-10 flex flex-col items-center space-y-4 border-t border-white/5">
+                    <div className="flex items-center space-x-3 text-zinc-800">
+                        <Zap size={16} />
+                        <span className="text-[10px] font-black uppercase tracking-[0.5em]">Nova Engine v2.4.1</span>
+                    </div>
+                </footer>
+            </div>
+        </div>
+    );
+};
+
+export default Settings;
