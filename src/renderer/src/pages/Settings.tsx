@@ -48,7 +48,7 @@ const Settings: React.FC = () => {
         setUpdateStatus('checking');
         try {
             await window.electron.ipcRenderer.invoke('check-for-updates');
-        } catch (error) {
+        } catch {
             setUpdateStatus('error');
             setUpdateMessage('Failed to check for updates');
         }
@@ -58,7 +58,7 @@ const Settings: React.FC = () => {
         if (!isElectron()) return;
         try {
             await window.electron.ipcRenderer.invoke('download-update');
-        } catch (error) {
+        } catch {
             setUpdateStatus('error');
             setUpdateMessage('Failed to start download');
         }
@@ -330,7 +330,7 @@ const Settings: React.FC = () => {
                                                 <span>Restart to Install</span>
                                             </button>
                                         )}
-                                        {(updateStatus === 'idle' || updateStatus === 'not-available' || updateStatus === 'error') && (
+                                        {(updateStatus === 'idle' || updateStatus === 'not-available' || updateStatus === 'error' || updateStatus === 'checking') && (
                                             <button
                                                 onClick={checkForUpdates}
                                                 disabled={updateStatus === 'checking'}
