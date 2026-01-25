@@ -1,4 +1,4 @@
-import type { CapacitorConfig } from '@capacitor/cli';
+import type { CapacitorConfig } from '@capacitor/cli'
 
 const config: CapacitorConfig = {
   appId: 'com.dbirdflyshi.novaiptv',
@@ -6,9 +6,9 @@ const config: CapacitorConfig = {
   webDir: 'out/renderer',
   plugins: {
     CapacitorHttp: {
-      enabled: true,
-    },
-  },
-};
+      enabled: true
+    }
+  }
+}
 
-export default config;
+export default config
