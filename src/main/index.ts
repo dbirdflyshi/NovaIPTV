@@ -55,43 +55,56 @@ function createWindow(): void {
       const url = new URL(urlString)
 
       // 1. Handle API Auth Requests (Panel data)
-      if (url.pathname.endsWith('/player_api.php') || url.pathname.endsWith('/xmltv.php')) {
+      if (
+        url.pathname.endsWith('/player_api.php') ||
+        url.pathname.endsWith('/xmltv.php') ||
+        url.pathname.endsWith('/get.php')
+      ) {
         requestHeaders['User-Agent'] = BROWSER_UA
         return callback({ requestHeaders })
       }
 
       // 2. Comprehensive Stream Detection (HLS/TS/Segments)
+      // Catch numeric IDs, typical extensions, and keywords
       const isStreamRequest =
-        (url.pathname.match(
-          /\.(ts|m3u8|mp4|aac|m4s|m4a|m4v|key)$|segment|chunk|video|audio|stream/i
+        url.pathname.match(
+          /\.(ts|m3u8|mp4|mkv|avi|aac|m4s|m4a|m4v|key)$|segment|chunk|video|audio|stream/i
         ) ||
-          url.pathname.includes('/live/') ||
-          url.pathname.includes('/movie/') ||
-          url.pathname.includes('/series/') ||
-          url.pathname.includes('/hls/') ||
-          url.pathname.includes('/mpegts/') ||
-          url.searchParams.has('token')) && // Sometimes streams are clean URLs with tokens
-        !url.pathname.endsWith('.php')
+        url.pathname.match(/\/\d+(\.(ts|mp4|mkv))?$/) || // Numeric IDs typically found in Xtream Codes
+        url.pathname.includes('/live/') ||
+        url.pathname.includes('/movie/') ||
+        url.pathname.includes('/series/') ||
+        url.pathname.includes('/hls/') ||
+        url.pathname.includes('/mpegts/') ||
+        url.searchParams.has('token')
 
-      if (isStreamRequest) {
+      if (isStreamRequest && !url.pathname.endsWith('.php')) {
+        // Robust Case-Insensitive Header Cleaning
+        const headersToDelete = [
+          'origin',
+          'x-requested-with',
+          'sec-fetch-mode',
+          'sec-fetch-site',
+          'sec-fetch-dest',
+          'sec-fetch-user',
+          'sec-ch-ua',
+          'sec-ch-ua-mobile',
+          'sec-ch-ua-platform',
+          'pragma',
+          'cache-control'
+        ]
+
+        Object.keys(requestHeaders).forEach((header) => {
+          if (headersToDelete.includes(header.toLowerCase())) {
+            delete requestHeaders[header]
+          }
+        })
+
         requestHeaders['User-Agent'] = BROWSER_UA
 
-        // Origin suppression is critical for bypassing Windows 403 blocks
-        delete requestHeaders['Origin']
-
-        // Use Referer targeting the provider host
-        const originUrl = `${url.protocol}//${url.host}`
-        requestHeaders['Referer'] = originUrl + '/'
-
-        // Clean "dirty" browser headers that can cause CDN blocks
-        delete requestHeaders['X-Requested-With']
-        delete requestHeaders['Sec-Fetch-Mode']
-        delete requestHeaders['Sec-Fetch-Site']
-        delete requestHeaders['Sec-Fetch-Dest']
-        delete requestHeaders['Sec-Fetch-User']
-        delete requestHeaders['sec-ch-ua']
-        delete requestHeaders['sec-ch-ua-mobile']
-        delete requestHeaders['sec-ch-ua-platform']
+        // Force Referer to host root to mimic direct browser access
+        const originUrl = `${url.protocol}//${url.host}/`
+        requestHeaders['Referer'] = originUrl
 
         return callback({ requestHeaders })
       }
