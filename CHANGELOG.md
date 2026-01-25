@@ -1,3 +1,10 @@
+# Release v1.0.22 (Restoration & Final Stability)
+
+## Fixes & Improvements
+- **Restored Network Compatibility**: Added low-level Electron command-line switches (`AutoupgradeMixedContent`, `BlockInsecurePrivateNetworkRequests`) to prevent Windows from blocking non-standard IPTV streams.
+- **Refined Interception**: Simplified header proxying to be less aggressive. Removed the forced `Range` header and added explicit isolation for media segments to avoid interference with API calls.
+- **Renderer Hardening**: Disabled HLS.js workers to avoid cross-origin thread issues on some Windows environments and increased load timeouts.
+
 # Release v1.0.21 (Absolute Windows Stability)
 
 ## Fixes & Improvements

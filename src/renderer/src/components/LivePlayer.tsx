@@ -69,21 +69,21 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
         if (url.includes('.m3u8') || !url.includes('.')) {
             if (Hls.isSupported()) {
                 hls = new Hls({
-                    enableWorker: true,
+                    enableWorker: false, // Windows stability: avoid worker-specific CORS issues
                     lowLatencyMode: false,
                     backBufferLength: 90,
                     maxBufferLength: 60,
                     maxMaxBufferLength: 120,
-                    manifestLoadingTimeOut: 20000,
-                    manifestLoadingMaxRetry: 4,
-                    manifestLoadingRetryDelay: 1000,
+                    manifestLoadingTimeOut: 30000,
+                    manifestLoadingMaxRetry: 6,
+                    manifestLoadingRetryDelay: 2000,
                     fragLoadingTimeOut: 30000,
-                    fragLoadingMaxRetry: 8,
-                    fragLoadingRetryDelay: 2000,
+                    fragLoadingMaxRetry: 10,
+                    fragLoadingRetryDelay: 3000,
                     fragLoadingMaxRetryTimeout: 64000,
-                    levelLoadingTimeOut: 20000,
-                    levelLoadingMaxRetry: 4,
-                    levelLoadingRetryDelay: 1000,
+                    levelLoadingTimeOut: 30000,
+                    levelLoadingMaxRetry: 6,
+                    levelLoadingRetryDelay: 2000,
                     xhrSetup: (xhr: XMLHttpRequest): void => {
                         xhr.withCredentials = false;
                     }

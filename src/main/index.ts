@@ -21,8 +21,12 @@ Object.assign(console, log.functions);
 log.transports.file.level = 'info';
 log.info('[Main] Logger initialized. version:', app.getVersion());
 
-// Silence harmless DevTools errors (Must be before app is ready)
+// Essential network switches for Windows IPTV stability
 app.commandLine.appendSwitch('disable-features', 'Autofill');
+app.commandLine.appendSwitch('disable-features', 'AutoupgradeMixedContent');
+app.commandLine.appendSwitch('disable-features', 'BlockInsecurePrivateNetworkRequests');
+app.commandLine.appendSwitch('disable-site-isolation-trials');
+app.commandLine.appendSwitch('ignore-certificate-errors');
 
 function createWindow(): void {
   // Create the browser window.
@@ -68,39 +72,27 @@ function createWindow(): void {
       }
 
       // 2. Handle HLS/TS Stream Requests (Player segments)
-      // Expanded detection to catch segments without traditional extensions
+      // Refined to avoid catching API calls while ensuring segments have correct headers
       const isStreamRequest = 
-        url.pathname.match(/\.(ts|m3u8|mp4|aac|m4s|m4a|m4v)$|segment|chunk/i) || 
-        url.pathname.includes('/hls/') ||
-        url.pathname.includes('/mpegts/') ||
-        url.pathname.includes('/live/') ||
-        url.pathname.includes('/movie/') ||
-        url.pathname.includes('/series/');
+        (url.pathname.match(/\.(ts|m3u8|mp4|aac|m4s|m4a|m4v)$|segment|chunk/i) || 
+         url.pathname.includes('/mpegts/')) &&
+        !url.pathname.endsWith('.php'); // Explicitly avoid proxying user/pass API calls
 
       if (isStreamRequest) {
         requestHeaders['User-Agent'] = BROWSER_UA;
-        const originUrl = `${url.protocol}//${url.host}`;
-        requestHeaders['Referer'] = originUrl + '/';
         
-        // Windows-specific: Origin can trigger strict CORS checks or Forbidden on some CDNs
-        delete requestHeaders['Origin'];
+        // Only set Referer if it's not a local file URL
+        if (!requestHeaders['Referer'] || requestHeaders['Referer'].includes('localhost')) {
+          const originUrl = `${url.protocol}//${url.host}`;
+          requestHeaders['Referer'] = originUrl + '/';
+        }
         
-        // Critical for Windows stability with many providers
-        requestHeaders['Connection'] = 'keep-alive';
-        requestHeaders['Accept'] = '*/*';
-
-        // More aggressive cleaning for Windows/Chromium
-        requestHeaders['Range'] = 'bytes=0-';
-        
-        // Remove strictly controlled and fingerprinting headers
+        // Remove strictly controlled headers that might cause issues on Windows
         delete requestHeaders['X-Requested-With'];
         delete requestHeaders['Sec-Fetch-Mode'];
         delete requestHeaders['Sec-Fetch-Site'];
         delete requestHeaders['Sec-Fetch-Dest'];
         delete requestHeaders['Sec-Fetch-User'];
-        delete requestHeaders['sec-ch-ua'];
-        delete requestHeaders['sec-ch-ua-mobile'];
-        delete requestHeaders['sec-ch-ua-platform'];
         
         return callback({ requestHeaders });
       }
