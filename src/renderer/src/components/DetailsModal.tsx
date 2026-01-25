@@ -30,7 +30,7 @@ const DetailsModal: React.FC<DetailsModalProps> = ({ isOpen, onClose, item, type
                     let imdbId = item.imdb_id;
 
                     if (type === 'series') {
-                        const info = await client.getSeriesInfo(item.id || item.series_id);
+                        const info = await (client as any).getSeriesInfo(item.id || item.series_id);
                         if (info?.seasons) {
                             info.seasons = info.seasons.filter((s: any) => info.episodes?.[s.season_number]?.length > 0);
                         }
@@ -41,7 +41,7 @@ const DetailsModal: React.FC<DetailsModalProps> = ({ isOpen, onClose, item, type
                         imdbId = info?.info?.imdb_id;
                     } else {
                         // For movies, we MUST fetch movie info to get the imdb_id
-                        movieInfoData = await client.getMovieInfo(item.id) as any;
+                        movieInfoData = await (client as any).getMovieInfo(item.id) as any;
                         setMovieInfo(movieInfoData);
                         imdbId = movieInfoData?.info?.imdb_id || item.imdb_id;
                     }
@@ -71,7 +71,7 @@ const DetailsModal: React.FC<DetailsModalProps> = ({ isOpen, onClose, item, type
     const handlePlayEpisode = (episode: any) => {
         if (!client) return;
         setActiveStream({
-            url: client.getSeriesStreamUrl(episode.id, episode.container_extension || 'mp4'),
+            url: (client as any).getSeriesStreamUrl(episode.id, episode.container_extension || 'mp4'),
             title: `${item.title} - S${episode.season}E${episode.episode_num}: ${episode.title}`,
             type: 'series'
         });
@@ -82,7 +82,7 @@ const DetailsModal: React.FC<DetailsModalProps> = ({ isOpen, onClose, item, type
         if (!client) return;
         const extension = movieInfo?.movie_data?.container_extension || 'mp4';
         setActiveStream({
-            url: client.getStreamUrl(item.id, extension),
+            url: (client as any).getStreamUrl(item.id, extension),
             title: item.title,
             type: 'vod'
         });

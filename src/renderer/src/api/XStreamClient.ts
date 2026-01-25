@@ -12,8 +12,8 @@ export class XStreamClient {
   constructor(session: SessionData, streamFormat: 'ts' | 'm3u8' = 'ts') {
     this.connectionName = session.connectionName;
     this.baseUrl = session.url.endsWith('/') ? session.url : `${session.url}/`;
-    this.username = session.username;
-    this.password = session.password;
+    this.username = session.username || '';
+    this.password = session.password || '';
     this.streamFormat = streamFormat;
   }
 
@@ -71,6 +71,7 @@ export class XStreamClient {
     }
     return {
       connectionName: this.connectionName,
+      type: 'xtream',
       url: this.baseUrl,
       username: this.username,
       password: this.password,

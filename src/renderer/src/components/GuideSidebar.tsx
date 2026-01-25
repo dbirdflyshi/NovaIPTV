@@ -16,8 +16,7 @@ const GuideSidebar: React.FC<GuideSidebarProps> = ({ isOpen, onClose }) => {
         setActiveStream,
         client,
         latinOnly,
-        isGuideOpen,
-        toggleGuide
+        toggleGuide,
     } = useAppStore();
 
     const [searchQuery, setSearchQuery] = useState('');

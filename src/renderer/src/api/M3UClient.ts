@@ -125,10 +125,13 @@ export class M3UClient {
     return this.streams.live.find(s => s.stream_id === streamId)?.direct_source || '';
   }
 
-  getStreamUrl(streamId: number): string {
+  getStreamUrl(streamId: number, _extension?: string): string {
     return this.getLiveStreamUrl(streamId);
   }
 
   async getShortEPG(): Promise<any> { return null; }
-  async getTmdbData(): Promise<any> { return null; }
+  async getTmdbData(_imdbId?: string, _rawTitle?: string, _preferredType?: 'movie' | 'tv'): Promise<any> { return null; }
+  async getSeriesInfo(_seriesId: number): Promise<any> { return null; }
+  async getMovieInfo(_vodId: number): Promise<any> { return null; }
+  getSeriesStreamUrl(_streamId: number, _extension: string): string { return ''; }
 }

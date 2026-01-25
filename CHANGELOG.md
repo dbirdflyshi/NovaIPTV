@@ -1,3 +1,10 @@
+# Release v1.0.10 (Stability Hotfix)
+
+## v1.0.10 Fixes
+- **Build Blockers**: Resolved critical TypeScript errors in `XStreamClient` and `DetailsModal`.
+- **UI Integrity**: Fixed structural regressions in `GuideSidebar` and `EPGChart`.
+- **Code Health**: Removed unused variables and imports across the renderer process.
+
 # Release v1.0.9
 
 ## Features
