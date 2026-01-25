@@ -14,6 +14,11 @@ if (autoUpdater.logger && 'transports' in autoUpdater.logger) {
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
+// Override console with electron-log
+Object.assign(console, log.functions);
+log.transports.file.level = 'info';
+log.info('[Main] Logger initialized. version:', app.getVersion());
+
 // Silence harmless DevTools errors (Must be before app is ready)
 app.commandLine.appendSwitch('disable-features', 'Autofill');
 
@@ -62,14 +67,21 @@ function createWindow(): void {
 
       // 2. Handle HLS/TS Stream Requests (Player segments)
       const isStreamRequest = url.pathname.endsWith('.ts') || url.pathname.endsWith('.m3u8') || url.pathname.includes('/hls/');
-      
+
       if (isStreamRequest) {
         requestHeaders['User-Agent'] = BROWSER_UA;
         // Many IPTV CDNs expect the Referer to be the provider's domain
-        const originUrl = `${url.protocol}//${url.host}/`;
-        requestHeaders['Referer'] = originUrl;
+        // Windows clients sometimes fail if Origin is present but Referer is missing or vice-versa
+        const originUrl = `${url.protocol}//${url.host}`;
+        requestHeaders['Referer'] = originUrl + '/';
         requestHeaders['Origin'] = originUrl;
+        
+        // Remove strictly controlled headers that might cause issues on Windows
         delete requestHeaders['X-Requested-With'];
+        delete requestHeaders['Sec-Fetch-Mode'];
+        delete requestHeaders['Sec-Fetch-Site'];
+        delete requestHeaders['Sec-Fetch-Dest'];
+        
         return callback({ requestHeaders });
       }
 
@@ -187,6 +199,19 @@ app.whenReady().then(() => {
   ipcMain.handle('get-version', () => {
     return app.getVersion()
   })
+
+  ipcMain.handle('get-logs', async () => {
+    try {
+      const { readFileSync, existsSync } = await import('fs');
+      const logPath = log.transports.file.getFile().path;
+      if (existsSync(logPath)) {
+        return readFileSync(logPath, 'utf8');
+      }
+      return 'Log file not found.';
+    } catch (error: any) {
+      return `Error reading logs: ${error.message}`;
+    }
+  });
 
   createWindow()
 

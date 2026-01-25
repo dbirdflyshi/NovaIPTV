@@ -14,6 +14,8 @@ import Recent from './pages/Recent';
 import { XStreamClient } from './api/XStreamClient';
 import { M3UClient } from './api/M3UClient';
 import { mapIptvError } from './utils/errorMapper';
+import DebugConsole from './components/DebugConsole';
+import { initRendererLogger } from './utils/logger';
 
 
 const LoadingScreen = ({ onComplete }: { onComplete: () => void }) => {
@@ -285,6 +287,7 @@ const App = (): React.JSX.Element => {
   const isAddingAccount = useAppStore(state => state.isAddingAccount);
   const rehydrateClient = useAppStore(state => state.rehydrateClient);
   const [isSynced, setIsSynced] = React.useState(false);
+  const [isDebugOpen, setIsDebugOpen] = React.useState(false);
 
   const themeColor = useAppStore(state => state.themeColor);
 
@@ -295,6 +298,22 @@ const App = (): React.JSX.Element => {
   React.useEffect(() => {
     document.documentElement.style.setProperty('--theme-primary', themeColor);
   }, [themeColor]);
+
+  React.useEffect(() => {
+    initRendererLogger();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Toggle Debug Console with Ctrl+Shift+D (or Cmd+Shift+D)
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        setIsDebugOpen(prev => !prev);
+        console.log('[App] Diagnostic console toggled.');
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   if (!session || isAddingAccount) {
     return <Login />;
@@ -318,6 +337,7 @@ const App = (): React.JSX.Element => {
           <Route path="*" element={<Navigate to="/live" replace />} />
         </Routes>
       </Layout>
+      <DebugConsole isOpen={isDebugOpen} onClose={() => setIsDebugOpen(false)} />
     </Router>
   );
 };
