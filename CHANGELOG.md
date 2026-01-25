@@ -1,3 +1,10 @@
+# Release v1.0.19 (Windows Playback Stability)
+
+## Fixes & Improvements
+- **Playback Reliability**: Enhanced HLS fragment loading logic to prevent `NETWORKERROR` and `Fragloaderror` on Windows.
+- **Robust Headers**: Improved the main process networking stack to catch and handle diverse stream segment formats, ensuring the correct `User-Agent` and `Referer` are always used.
+- **Resilient Buffering**: Increased HLS.js retry mechanisms and timeouts for better performance on slower connections.
+
 # Release v1.0.18 (Production Fix)
 
 ## Fixes & Improvements

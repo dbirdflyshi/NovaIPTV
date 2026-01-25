@@ -74,6 +74,15 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
                     backBufferLength: 90,
                     maxBufferLength: 60,
                     maxMaxBufferLength: 120,
+                    manifestLoadingTimeOut: 20000,
+                    manifestLoadingMaxRetry: 4,
+                    manifestLoadingRetryDelay: 1000,
+                    fragLoadingTimeOut: 30000,
+                    fragLoadingMaxRetry: 6,
+                    fragLoadingRetryDelay: 1000,
+                    xhrSetup: (xhr) => {
+                        xhr.withCredentials = false;
+                    }
                 });
 
                 hls.on(Hls.Events.ERROR, handleHlsError);

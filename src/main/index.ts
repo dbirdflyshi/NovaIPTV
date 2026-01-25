@@ -68,21 +68,31 @@ function createWindow(): void {
       }
 
       // 2. Handle HLS/TS Stream Requests (Player segments)
-      const isStreamRequest = url.pathname.endsWith('.ts') || url.pathname.endsWith('.m3u8') || url.pathname.includes('/hls/');
+      // Expanded detection to catch segments without traditional extensions
+      const isStreamRequest = 
+        url.pathname.match(/\.(ts|m3u8|mp4|aac|m4s|m4a|m4v)$|segment|chunk/i) || 
+        url.pathname.includes('/hls/') ||
+        url.pathname.includes('/mpegts/') ||
+        url.pathname.includes('/live/') ||
+        url.pathname.includes('/movie/') ||
+        url.pathname.includes('/series/');
 
       if (isStreamRequest) {
         requestHeaders['User-Agent'] = BROWSER_UA;
-        // Many IPTV CDNs expect the Referer to be the provider's domain
-        // Windows clients sometimes fail if Origin is present but Referer is missing or vice-versa
         const originUrl = `${url.protocol}//${url.host}`;
         requestHeaders['Referer'] = originUrl + '/';
         requestHeaders['Origin'] = originUrl;
         
+        // Critical for Windows stability with many providers
+        requestHeaders['Connection'] = 'keep-alive';
+        requestHeaders['Accept'] = '*/*';
+
         // Remove strictly controlled headers that might cause issues on Windows
         delete requestHeaders['X-Requested-With'];
         delete requestHeaders['Sec-Fetch-Mode'];
         delete requestHeaders['Sec-Fetch-Site'];
         delete requestHeaders['Sec-Fetch-Dest'];
+        delete requestHeaders['Sec-Fetch-User'];
         
         return callback({ requestHeaders });
       }
