@@ -134,8 +134,11 @@ app.whenReady().then(() => {
   });
 
   // Custom Network Agents for better connection management
-  const httpAgent = new http.Agent({ keepAlive: true, timeout: 60000, freeSocketTimeout: 30000 });
-  const httpsAgent = new https.Agent({ keepAlive: true, timeout: 60000, freeSocketTimeout: 30000, rejectUnauthorized: false });
+  const httpAgent = new http.Agent({ keepAlive: true, timeout: 60000 });
+  (httpAgent as any).freeSocketTimeout = 30000;
+  
+  const httpsAgent = new https.Agent({ keepAlive: true, timeout: 60000, rejectUnauthorized: false });
+  (httpsAgent as any).freeSocketTimeout = 30000;
 
   // IPTV Proxy Handler with Retry Logic
   ipcMain.handle('iptv-request', async (_event, config) => {

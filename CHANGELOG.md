@@ -1,3 +1,8 @@
+# Release v1.0.18 (Production Fix)
+
+## Fixes & Improvements
+- **Build System**: Fixed a TypeScript induction error that caused the v1.0.17 build to fail on CI/CD pipelines.
+
 # Release v1.0.17 (Initialization & UX Optimizations)
 
 ## Fixes & Improvements
