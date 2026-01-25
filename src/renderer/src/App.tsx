@@ -11,6 +11,9 @@ import SportsCenter from './pages/SportsCenter';
 import Settings from './pages/Settings';
 import Favorites from './pages/Favorites';
 import Recent from './pages/Recent';
+import { XStreamClient } from './api/XStreamClient';
+import { M3UClient } from './api/M3UClient';
+import { mapIptvError } from './utils/errorMapper';
 
 
 const LoadingScreen = ({ onComplete }: { onComplete: () => void }) => {
@@ -77,13 +80,7 @@ const LoadingScreen = ({ onComplete }: { onComplete: () => void }) => {
     } catch (error: any) {
       console.error('Sync failed', error);
       setStatus('Error loading content.');
-
-      let detail = error.message || 'Unknown error occurred';
-      if (error.code) detail += ` [Code: ${error.code}]`;
-      if (error.response?.status) detail += ` [Status: ${error.response.status}]`;
-      if (!client?.getStreamUrl(0).startsWith('http')) detail += ' (Warning: URL protocol missing)';
-
-      setErrorDetails(detail);
+      setErrorDetails(mapIptvError(error));
     }
   }, [client, onComplete, setCategories]);
 
@@ -140,18 +137,49 @@ const LoadingScreen = ({ onComplete }: { onComplete: () => void }) => {
 
 const Login = () => {
   const { setSession, setIsAddingAccount, session } = useAppStore();
+  const [playlistType, setPlaylistType] = React.useState<'xtream' | 'm3u'>('xtream');
   const [connectionName, setConnectionName] = React.useState('');
   const [url, setUrl] = React.useState('');
   const [username, setUsername] = React.useState('');
   const [password, setPassword] = React.useState('');
+  const [isValidating, setIsValidating] = React.useState(false);
+  const [validationError, setValidationError] = React.useState<string | null>(null);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    let finalUrl = url.trim();
-    if (finalUrl && !finalUrl.startsWith('http')) {
-      finalUrl = 'http://' + finalUrl;
+    setValidationError(null);
+    const cleanUrl = url.trim();
+    if (!cleanUrl) return;
+
+    if (!cleanUrl.startsWith('http')) {
+      setValidationError('Playlist URL must start with http:// or https://');
+      return;
     }
-    setSession({ connectionName, url: finalUrl, username, password });
+
+    const name = connectionName.trim() || 'My Playlist';
+    const tempSession: any = { connectionName: name, url: cleanUrl };
+    if (playlistType === 'xtream') {
+      tempSession.type = 'xtream';
+      tempSession.username = username;
+      tempSession.password = password;
+    } else {
+      tempSession.type = 'm3u';
+    }
+
+    setIsValidating(true);
+    try {
+      const client = tempSession.type === 'xtream'
+        ? new XStreamClient(tempSession)
+        : new M3UClient(tempSession.url);
+
+      await client.authenticate();
+      setSession(tempSession);
+    } catch (err: any) {
+      console.error('Validation failed', err);
+      setValidationError(err.message || 'Failed to connect to playlist');
+    } finally {
+      setIsValidating(false);
+    }
   };
 
   return (
@@ -159,39 +187,82 @@ const Login = () => {
       <div className="glass-surface p-12 rounded-3xl w-full max-w-md space-y-8">
         <div className="text-center">
           <h1 className="text-4xl font-black italic tracking-tighter text-white">Nova IPTV</h1>
-          <p className="text-zinc-500 mt-2 font-medium">Enter your Xstream credentials</p>
+          <p className="text-zinc-500 mt-2 font-medium">Add your playlist connection</p>
         </div>
+
+        {/* Tab Selection */}
+        <div className="flex bg-white/5 p-1 rounded-2xl border border-white/5">
+          <button
+            type="button"
+            onClick={() => setPlaylistType('xtream')}
+            className={`flex-1 py-3 px-4 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${playlistType === 'xtream' ? 'bg-theme text-white shadow-lg shadow-theme/20' : 'text-zinc-500 hover:text-white'}`}
+          >
+            Xtream Codes
+          </button>
+          <button
+            type="button"
+            onClick={() => setPlaylistType('m3u')}
+            className={`flex-1 py-3 px-4 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${playlistType === 'm3u' ? 'bg-theme text-white shadow-lg shadow-theme/20' : 'text-zinc-500 hover:text-white'}`}
+          >
+            M3U Link
+          </button>
+        </div>
+
         <form onSubmit={handleLogin} className="space-y-4">
           <input
             type="text"
-            placeholder="Connection Name (e.g., Living Room App)"
+            placeholder="Connection Name (e.g., Nova App)"
             className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-theme ring-theme transition-all font-medium"
             value={connectionName}
             onChange={e => setConnectionName(e.target.value)}
           />
+
           <input
             type="text"
-            placeholder="Server URL (e.g., http://live.tv:8080)"
+            placeholder={playlistType === 'xtream' ? "Server URL (e.g., http://live.tv:8080)" : "M3U Link (e.g., http://host.com/playlist.m3u)"}
             className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-theme ring-theme transition-all font-medium"
             value={url}
             onChange={e => setUrl(e.target.value)}
           />
-          <input
-            type="text"
-            placeholder="Username"
-            className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-theme ring-theme transition-all font-medium"
-            value={username}
-            onChange={e => setUsername(e.target.value)}
-          />
-          <input
-            type="password"
-            placeholder="Password"
-            className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-theme ring-theme transition-all font-medium"
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-          />
-          <button type="submit" className="w-full btn-premium py-4 font-bold text-lg mt-4">
-            Connect Playlist
+
+          {playlistType === 'xtream' && (
+            <>
+              <input
+                type="text"
+                placeholder="Username"
+                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-theme ring-theme transition-all font-medium"
+                value={username}
+                onChange={e => setUsername(e.target.value)}
+              />
+              <input
+                type="password"
+                placeholder="Password"
+                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-theme ring-theme transition-all font-medium"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+              />
+            </>
+          )}
+
+          {validationError && (
+            <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-4 text-red-500 text-xs font-bold animate-in fade-in slide-in-from-top-1">
+              Error: {validationError}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={isValidating}
+            className="w-full btn-premium py-4 font-bold text-lg mt-4 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center space-x-2"
+          >
+            {isValidating ? (
+              <>
+                <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <span>Verifying...</span>
+              </>
+            ) : (
+              <span>Connect Playlist</span>
+            )}
           </button>
 
           {session && (

@@ -1,24 +1,28 @@
 import { Category, LiveStream, Movie, Series, SessionData } from '../types/iptv';
 import { request as platformRequest } from '../utils/platform';
+import { mapIptvError } from '../utils/errorMapper';
 
 export class XStreamClient {
   private baseUrl: string;
   private username: string;
   private password: string;
+  private streamFormat: 'ts' | 'm3u8';
   private connectionName: string;
 
-  constructor(session: SessionData) {
+  constructor(session: SessionData, streamFormat: 'ts' | 'm3u8' = 'ts') {
     this.connectionName = session.connectionName;
     this.baseUrl = session.url.endsWith('/') ? session.url : `${session.url}/`;
     this.username = session.username;
     this.password = session.password;
+    this.streamFormat = streamFormat;
   }
 
   private queue: (() => Promise<any>)[] = [];
   private activeRequests = 0;
-  private maxConcurrency = 1; // Strict sequential to avoid 403/503
+  private maxConcurrency = 3; // Allowed slight parallel to avoid sync deadlocks
 
   private async request(action?: string, extraParams: Record<string, any> = {}): Promise<any> {
+    console.log(`[XStreamClient] Queueing ${action || 'auth'}...`);
     return new Promise((resolve, reject) => {
       const task = async () => {
         this.activeRequests++;
@@ -37,8 +41,8 @@ export class XStreamClient {
           // Use abstracted request to bypass CORS
           const result = await platformRequest(config);
           resolve(result.data);
-        } catch (error) {
-          reject(error);
+        } catch (error: any) {
+          reject(new Error(mapIptvError(error)));
         } finally {
           this.activeRequests--;
           this.processQueue();
@@ -58,6 +62,9 @@ export class XStreamClient {
   }
 
   async authenticate(): Promise<SessionData> {
+    const epgUrl = `${this.baseUrl}xmltv.php?username=${this.username}&password=${this.password}`;
+    console.log('[XStreamClient] EPG URL:', epgUrl);
+
     const data = await this.request();
     if (!data || !data.user_info || data.user_info.auth === 0) {
       throw new Error('Authentication failed');
@@ -108,7 +115,40 @@ export class XStreamClient {
   }
 
   async getShortEPG(streamId: number): Promise<any> {
-    return this.request('get_short_epg', { stream_id: streamId });
+    const data = await this.request('get_short_epg', { stream_id: streamId });
+    
+    // Some providers base64 encode EPG titles/descriptions
+    if (data?.epg_listings && Array.isArray(data.epg_listings)) {
+      data.epg_listings = data.epg_listings.map((item: any) => ({
+        ...item,
+        title: this.decodeIfBase64(item.title),
+        description: this.decodeIfBase64(item.description)
+      }));
+    }
+    
+    return data;
+  }
+
+  private decodeIfBase64(text: string | null | undefined): string {
+    if (!text || typeof text !== 'string') return text || '';
+    
+    // Common heuristic for base64: 
+    // - Length is multiple of 4
+    // - Only contains valid base64 chars
+    const base64Regex = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+    
+    if (text.length > 4 && base64Regex.test(text)) {
+      try {
+        const decoded = atob(text);
+        // Only return if it contains printable characters and looks like words
+        if (/^[\x20-\x7E\s\u00A0-\u00FF]*$/.test(decoded)) {
+          return decoded;
+        }
+      } catch (e) {
+        // Not actually base64
+      }
+    }
+    return text;
   }
   
   private cleanTitle(title: string): string {
@@ -211,15 +251,18 @@ export class XStreamClient {
   }
 
   // Helpers
-  getStreamUrl(streamId: number, extension: string = 'mp4'): string {
-    return `${this.baseUrl}movie/${this.username}/${this.password}/${streamId}.${extension}`;
+  getStreamUrl(streamId: number): string {
+    const ext = this.streamFormat === 'm3u8' ? 'm3u8' : 'ts';
+    return `${this.baseUrl}movie/${this.username}/${this.password}/${streamId}.${ext}`;
   }
 
   getLiveStreamUrl(streamId: number): string {
-    return `${this.baseUrl}live/${this.username}/${this.password}/${streamId}.m3u8`;
+    const ext = this.streamFormat === 'm3u8' ? 'm3u8' : 'ts';
+    return `${this.baseUrl}live/${this.username}/${this.password}/${streamId}.${ext}`;
   }
 
-  getSeriesStreamUrl(streamId: number, extension: string = 'mp4'): string {
-    return `${this.baseUrl}series/${this.username}/${this.password}/${streamId}.${extension}`;
+  getSeriesStreamUrl(streamId: number): string {
+    const ext = this.streamFormat === 'm3u8' ? 'm3u8' : 'ts';
+    return `${this.baseUrl}series/${this.username}/${this.password}/${streamId}.${ext}`;
   }
 }

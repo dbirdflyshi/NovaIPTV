@@ -2,11 +2,12 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { Category, LiveStream, Movie, Series, SessionData } from '../types/iptv';
 import { XStreamClient } from '../api/XStreamClient';
+import { M3UClient } from '../api/M3UClient';
 import { isElectron } from '../utils/platform';
 
 interface AppState {
   session: SessionData | null;
-  client: XStreamClient | null;
+  client: XStreamClient | M3UClient | null;
   accounts: SessionData[];
   themeColor: string;
   recentlyWatched: (Movie | Series | LiveStream)[];
@@ -33,6 +34,10 @@ interface AppState {
   isAddingAccount: boolean;
   leagueOrder: string[];
   uiScale: number;
+  pipStream: { url: string; title: string; type: 'live' | 'vod' | 'series'; streamId?: number } | null;
+  isGuideOpen: boolean;
+  isEPGOpen: boolean;
+  streamFormat: 'ts' | 'm3u8';
   
   // Actions
   setSession: (session: SessionData) => void;
@@ -64,6 +69,10 @@ interface AppState {
   setIsAddingAccount: (val: boolean) => void;
   setLeagueOrder: (order: string[]) => void;
   setUiScale: (scale: number) => void;
+  setPipStream: (stream: { url: string; title: string; type: 'live' | 'vod' | 'series'; streamId?: number } | null) => void;
+  toggleGuide: () => void;
+  toggleEPG: () => void;
+  setStreamFormat: (format: 'ts' | 'm3u8') => void;
 }
 
 export const useAppStore = create<AppState>()(
@@ -97,9 +106,16 @@ export const useAppStore = create<AppState>()(
       isAddingAccount: false,
       leagueOrder: [],
       uiScale: 1,
+      pipStream: null,
+      isGuideOpen: false,
+      isEPGOpen: false,
+      streamFormat: 'ts',
 
       setSession: (session) => {
-        const client = new XStreamClient(session);
+        const client = session.type === 'm3u' 
+          ? new M3UClient(session.url) 
+          : new XStreamClient(session, get().streamFormat);
+          
         const accounts = get().accounts;
         const exists = accounts.find(a => a.connectionName === session.connectionName);
         if (!exists) {
@@ -117,19 +133,32 @@ export const useAppStore = create<AppState>()(
       },
 
       removeAccount: (name) => {
-        const accounts = get().accounts.filter(a => a.connectionName !== name);
-        const session = get().session;
-        if (session?.connectionName === name) {
-          set({ accounts, session: null, client: null });
+        const currentAccounts = get().accounts;
+        const newAccounts = currentAccounts.filter(a => a.connectionName !== name);
+        const currentSession = get().session;
+
+        // If we are deleting the CURRENT active session
+        if (currentSession?.connectionName === name) {
+          if (newAccounts.length > 0) {
+            // Fallback to the first available account
+            set({ accounts: newAccounts });
+            get().switchAccount(newAccounts[0].connectionName);
+          } else {
+            // No accounts left, clear session
+            set({ accounts: newAccounts, session: null, client: null });
+          }
         } else {
-          set({ accounts });
+          // Deleting a non-active account, just update the list
+          set({ accounts: newAccounts });
         }
       },
 
       switchAccount: (name) => {
         const account = get().accounts.find(a => a.connectionName === name);
         if (account) {
-          const client = new XStreamClient(account);
+          const client = account.type === 'm3u'
+            ? new M3UClient(account.url)
+            : new XStreamClient(account, get().streamFormat);
           set({ 
             session: account, 
             client,
@@ -201,7 +230,15 @@ export const useAppStore = create<AppState>()(
 
       setSelectedSportsCategory: (categoryId) => set({ selectedSportsCategory: categoryId }),
 
-      setActiveStream: (stream) => set({ activeStream: stream }),
+      setActiveStream: (stream) => {
+        const state = get();
+        // If we are opening a NEW stream (not just closing one), clear PiP
+        if (stream && state.pipStream) {
+          set({ activeStream: stream, pipStream: null });
+        } else {
+          set({ activeStream: stream });
+        }
+      },
 
       setDetailsItem: (item, type) => set({ 
         selectedItemForDetails: item ? { item, type } : null 
@@ -217,12 +254,10 @@ export const useAppStore = create<AppState>()(
 
       rehydrateClient: () => {
         const state = get();
-        if (state.session && state.accounts) {
-          const exists = state.accounts.find(a => a.connectionName === state.session?.connectionName);
-          if (!exists) {
-            set({ accounts: [...state.accounts, state.session] });
-          }
-          const client = new XStreamClient(state.session);
+        if (state.session) {
+          const client = state.session.type === 'm3u'
+            ? new M3UClient(state.session.url)
+            : new XStreamClient(state.session, state.streamFormat);
           set({ client });
         }
       },
@@ -305,6 +340,13 @@ export const useAppStore = create<AppState>()(
       setIsAddingAccount: (isAddingAccount) => set({ isAddingAccount }),
       setLeagueOrder: (leagueOrder) => set({ leagueOrder }),
       setUiScale: (uiScale) => set({ uiScale }),
+      setPipStream: (pipStream) => set({ pipStream }),
+      toggleGuide: () => set({ isGuideOpen: !get().isGuideOpen }),
+      toggleEPG: () => set({ isEPGOpen: !get().isEPGOpen }),
+      setStreamFormat: (format) => {
+        set({ streamFormat: format });
+        get().rehydrateClient();
+      },
     }),
     {
       name: 'iptv-storage',
@@ -320,6 +362,7 @@ export const useAppStore = create<AppState>()(
         latinOnly: state.latinOnly,
         leagueOrder: state.leagueOrder || [],
         uiScale: state.uiScale || 1,
+        streamFormat: state.streamFormat || 'ts',
       }),
     }
   )

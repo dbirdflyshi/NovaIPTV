@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Play, Pause, SkipBack, SkipForward, Star, Volume2, VolumeX, Maximize2, X } from 'lucide-react';
 import Hls from 'hls.js';
 import { useAppStore } from '../store/useAppStore';
+import GuideSidebar from './GuideSidebar';
+import EPGChart from './EPGChart';
 
 interface LivePlayerProps {
     url: string;
@@ -13,7 +15,19 @@ interface LivePlayerProps {
 const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, onClose }) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
-    const { activeStream, setActiveStream, allLiveStreams, toggleFavorite, favorites, client } = useAppStore();
+    const {
+        activeStream,
+        setActiveStream,
+        allLiveStreams,
+        toggleFavorite,
+        favorites,
+        client,
+        isGuideOpen,
+        toggleGuide,
+        isEPGOpen,
+        toggleEPG,
+        setPipStream
+    } = useAppStore();
     const [error, setError] = useState<string | null>(null);
     const [isRecovering, setIsRecovering] = useState(false);
     const [isPlaying, setIsPlaying] = useState(false);
@@ -180,18 +194,20 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
                         </h3>
                     </div>
 
-                    {onClose && (
-                        <button
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                onClose();
-                            }}
-                            className="p-3 rounded-full bg-white/5 hover:bg-white/10 text-white transition-all backdrop-blur-xl border border-white/10 hover:scale-110 active:scale-95 z-30"
-                            title="Exit"
-                        >
-                            <X size={24} />
-                        </button>
-                    )}
+                    <button
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            if (activeStream) {
+                                setPipStream(activeStream);
+                                setActiveStream(null);
+                            }
+                            onClose?.();
+                        }}
+                        className="p-3 rounded-full bg-white/5 hover:bg-theme text-white transition-all backdrop-blur-xl border border-white/10 hover:scale-110 active:scale-95 z-30"
+                        title="Minimize to PiP"
+                    >
+                        <X size={24} />
+                    </button>
                 </div>
 
                 {/* Bottom Bar */}
@@ -255,8 +271,18 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
                             </button>
                         </div>
 
-                        {/* Right: Fullscreen */}
-                        <div className="flex justify-end">
+                        {/* Right: Fullscreen & Guide & EPG */}
+                        <div className="flex justify-end items-center space-x-6">
+                            <button
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    toggleEPG();
+                                }}
+                                className={`text-[10px] font-black uppercase tracking-widest px-4 py-2 rounded-full border transition-all ${isEPGOpen ? 'bg-theme text-white border-theme shadow-lg shadow-theme/20' : 'text-white/50 border-white/10 hover:text-white hover:border-white/20'}`}
+                            >
+                                Schedule
+                            </button>
+
                             <button
                                 onClick={(e) => {
                                     e.stopPropagation();
@@ -296,6 +322,9 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
                     <span className="text-[10px] font-black text-white uppercase tracking-widest">Recovering Stream...</span>
                 </div>
             )}
+
+            <GuideSidebar isOpen={isGuideOpen} onClose={toggleGuide} />
+            <EPGChart />
         </div>
     );
 };

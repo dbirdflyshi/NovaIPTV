@@ -14,6 +14,9 @@ if (autoUpdater.logger && 'transports' in autoUpdater.logger) {
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
+// Silence harmless DevTools errors (Must be before app is ready)
+app.commandLine.appendSwitch('disable-features', 'Autofill');
+
 function createWindow(): void {
   // Create the browser window.
   const mainWindow = new BrowserWindow({
@@ -37,34 +40,42 @@ function createWindow(): void {
     { urls: ['*://*/*'] },
     (details, callback) => {
       const { requestHeaders } = details;
+      
+      // Ignore internal protocols (chrome, devtools, etc)
+      if (!details.url.startsWith('http')) {
+        return callback({ requestHeaders });
+      }
 
-      // 1. Mask User-Agent for EVERYTHING to avoid bot detection/UA blocks
-      requestHeaders['User-Agent'] = BROWSER_UA;
-      requestHeaders['Accept-Language'] = 'en-US,en;q=0.9';
+      const url = new URL(details.url);
 
-      // 2. Handle YouTube/Google differently
+      // 1. Handle YouTube/Google
       if (
-        details.url.includes('youtube.com') ||
-        details.url.includes('youtube-nocookie.com') ||
-        details.url.includes('google.com') ||
-        details.url.includes('googlevideo.com')
+        url.hostname.includes('youtube.com') ||
+        url.hostname.includes('google.com') ||
+        url.hostname.includes('googlevideo.com')
       ) {
-        
-        // Force YouTube to think it's playing on its own domain to bypass embed restrictions
+        requestHeaders['User-Agent'] = BROWSER_UA;
         requestHeaders['Origin'] = 'https://www.youtube.com';
         requestHeaders['Referer'] = 'https://www.youtube.com/';
         return callback({ requestHeaders });
       }
 
-      // 3. Handle IPTV Provider Requests (strip security headers)
-      if (details.url.includes('localhost') || details.url.includes('127.0.0.1')) {
+      // 2. Handle HLS/TS Stream Requests (Player segments)
+      const isStreamRequest = url.pathname.endsWith('.ts') || url.pathname.endsWith('.m3u8') || url.pathname.includes('/hls/');
+      
+      if (isStreamRequest) {
+        requestHeaders['User-Agent'] = BROWSER_UA;
+        // Many IPTV CDNs expect the Referer to be the provider's domain
+        const originUrl = `${url.protocol}//${url.host}/`;
+        requestHeaders['Referer'] = originUrl;
+        requestHeaders['Origin'] = originUrl;
+        delete requestHeaders['X-Requested-With'];
         return callback({ requestHeaders });
       }
 
-      delete requestHeaders['Origin'];
-      delete requestHeaders['Referer'];
-      delete requestHeaders['X-Requested-With'];
-
+      // 3. For EVERYTHING ELSE (including IPTV API calls via Axios proxy):
+      // Do ABSOLUTELY NOTHING here. Let the original headers set in Axios pass through.
+      // This prevents stripping of any headers that providers might require for big API lists.
       callback({ requestHeaders });
     }
   );
@@ -113,24 +124,28 @@ app.whenReady().then(() => {
           'Accept': '*/*',
           'Accept-Language': 'en-US,en;q=0.9',
           'Connection': 'keep-alive',
-          'Sec-Ch-Ua': '"Not_A Brand";v="8", "Chromium";v="120", "Google Chrome";v="120"',
-          'Sec-Ch-Ua-Mobile': '?0',
-          'Sec-Ch-Ua-Platform': '"Windows"',
-          'Sec-Fetch-Dest': 'empty',
-          'Sec-Fetch-Mode': 'cors',
-          'Sec-Fetch-Site': 'cross-site',
-          ...config.headers,
-          'User-Agent': BROWSER_UA
+          'User-Agent': BROWSER_UA,
+          ...config.headers
         }
       })
       
+      const isArray = Array.isArray(response.data);
       const dataSize = JSON.stringify(response.data).length;
-      console.log(`[IPC API Success] ${config.params?.action || 'auth'} | Size: ${(dataSize / 1024 / 1024).toFixed(2)}MB`);
+      console.log(`[IPC API Success] ${config.params?.action || 'auth'} | Size: ${(dataSize / 1024 / 1024).toFixed(2)}MB | Count: ${isArray ? response.data.length : 'N/A'}`);
+      
+      if (!isArray && config.params?.action?.startsWith('get_')) {
+          console.warn(`[IPC API Warning] ${config.params.action} did not return an array. Check credentials or account status.`);
+      }
       
       return { data: response.data, status: response.status }
     } catch (error: any) {
-      console.error(`[IPC API Error] ${error.config?.url} failed:`, error.message)
-      throw new Error(error.response?.data?.message || error.message || 'Network request failed')
+      const status = error.response?.status;
+      const message = error.response?.data?.message || error.message || 'Network request failed';
+      console.error(`[IPC API Error] ${error.config?.url} failed (${status || 'no status'}):`, message);
+      
+      // Include status code in message so renderer can parse it if needed
+      const finalMessage = status ? `[Status ${status}] ${message}` : message;
+      throw new Error(finalMessage);
     }
   })
 

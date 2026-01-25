@@ -55,9 +55,10 @@ export interface Series {
 
 export interface SessionData {
   connectionName: string;
-  url: string;
-  username: string;
-  password: string;
+  type: 'xtream' | 'm3u';
+  url: string; // Base URL for xtream, M3U URL for m3u
+  username?: string;
+  password?: string;
   userInfo?: {
     status: string;
     exp_date: string;

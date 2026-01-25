@@ -9,6 +9,7 @@ import { ChannelCard } from './ChannelCard';
 import { MovieCard } from './MovieRail';
 import { isMobile } from '../utils/platform';
 import BottomNav from '@renderer/components/BottomNav';
+import MiniPlayer from './MiniPlayer';
 
 interface LayoutProps {
     children: React.ReactNode;
@@ -209,6 +210,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                 item={selectedItemForDetails?.item}
                 type={selectedItemForDetails?.type || 'movies'}
             />
+            <MiniPlayer />
             {isMobile() && <BottomNav />}
         </div>
     );

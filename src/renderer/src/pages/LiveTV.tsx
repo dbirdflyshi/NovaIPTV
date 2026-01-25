@@ -256,6 +256,7 @@ const LiveTV: React.FC = () => {
                             <ChannelCard
                                 key={chan.stream_id}
                                 channel={chan}
+                                variant={viewMode === 'list' ? 'list' : 'grid'}
                                 epgTitle={epgData[chan.stream_id]?.title}
                                 isCustom={selectedCategory?.startsWith('custom_') && !searchQuery}
                                 onSelect={() => handleChannelSelect(chan)}

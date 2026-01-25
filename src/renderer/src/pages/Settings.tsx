@@ -15,7 +15,9 @@ const Settings: React.FC = () => {
         setThemeColor,
         setIsAddingAccount,
         setUiScale,
-        uiScale
+        uiScale,
+        streamFormat,
+        setStreamFormat
     } = useAppStore();
 
     const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error'>('idle');
@@ -264,6 +266,48 @@ const Settings: React.FC = () => {
                                 >
                                     <div className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-white transition-all duration-500 transform ${latinOnly ? 'translate-x-8 shadow-lg' : 'translate-x-0'}`} />
                                 </button>
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* Player Preferences Section */}
+                    <section className="glass-surface rounded-[32px] border border-white/5 overflow-hidden">
+                        <div className="p-8 border-b border-white/5 flex items-center justify-between bg-gradient-to-r from-orange-600/5 to-transparent">
+                            <div className="flex items-center space-x-4">
+                                <div className="p-3 bg-orange-600/10 rounded-xl">
+                                    <Zap className="text-orange-500" size={20} />
+                                </div>
+                                <div>
+                                    <h2 className="text-xl font-black text-white uppercase tracking-tight">Player Preferences</h2>
+                                    <p className="text-xs font-bold text-zinc-500 uppercase tracking-widest mt-1">Configure streaming behavior</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="p-8 space-y-8">
+                            <div className="flex items-center justify-between group">
+                                <div className="space-y-1">
+                                    <h3 className="text-white font-black uppercase tracking-widest text-sm italic">Stream Format</h3>
+                                    <p className="text-zinc-500 text-xs font-medium max-w-md italic uppercase">
+                                        Choose between HLS (.m3u8) for better stability or MPEGTS (.ts) for lower latency.
+                                    </p>
+                                </div>
+                                <div className="flex bg-white/5 p-1 rounded-2xl border border-white/10">
+                                    <button
+                                        onClick={() => setStreamFormat('ts')}
+                                        className={`px-6 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${streamFormat === 'ts' ? 'bg-theme text-white shadow-lg' : 'text-zinc-500 hover:text-white'}`}
+                                        style={streamFormat === 'ts' ? { backgroundColor: 'var(--theme-primary)' } : {}}
+                                    >
+                                        MPEGTS (.ts)
+                                    </button>
+                                    <button
+                                        onClick={() => setStreamFormat('m3u8')}
+                                        className={`px-6 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${streamFormat === 'm3u8' ? 'bg-theme text-white shadow-lg' : 'text-zinc-500 hover:text-white'}`}
+                                        style={streamFormat === 'm3u8' ? { backgroundColor: 'var(--theme-primary)' } : {}}
+                                    >
+                                        HLS (.m3u8)
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </section>
