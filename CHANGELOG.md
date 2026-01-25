@@ -1,3 +1,16 @@
+# Release v1.0.17 (Initialization & UX Optimizations)
+
+## Fixes & Improvements
+- **Prioritized Updates**: The app now checks for updates at the very start of launch. Even if the sync process is slow or hangs, you'll still see an update notification and can bypass it.
+- **Update Bypass UI**: Added a prominent "Update Available" button directly on the loading screen to allow immediate updates and bypass any synchronization delays.
+- **Improved Category Switching**: Added localized loading states to Live TV, Movies, and Series pages. Now when you switch categories, you'll see a descriptive loader instead of the previous category's data.
+
+# Release v1.0.16 (Network Robustness)
+
+## Fixes & Improvements
+- **Socket Hang Up Fix**: Addressed the `ECONNRESET` (Socket Hang Up) error commonly reported on PC builds by optimizing HTTP/HTTPS agent settings and connection pooling.
+- **Retry Logic**: Implemented automatic retries for transient network failures to ensure smoother performance with unstable IPTV servers.
+
 # Release v1.0.10 (Stability Hotfix)
 
 ## v1.0.10 Fixes

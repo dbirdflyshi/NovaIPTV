@@ -11,6 +11,7 @@ const Movies: React.FC = () => {
     const [categories, setCategories] = useState<Category[]>([]);
     const [movies, setMovies] = useState<Movie[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+    const [isCategoryLoading, setIsCategoryLoading] = useState(false);
     const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
 
     const filteredCategories = useMemo(() => {
@@ -44,14 +45,14 @@ const Movies: React.FC = () => {
     useEffect(() => {
         const fetchMovies = async () => {
             if (!client || !selectedCategory) return;
-            setIsLoading(true);
+            setIsCategoryLoading(true);
             try {
                 const streams = await client.getVodStreams(selectedCategory);
                 setMovies(streams);
             } catch (error) {
                 console.error('Failed to fetch movies', error);
             } finally {
-                setIsLoading(false);
+                setIsCategoryLoading(false);
             }
         };
         fetchMovies();
@@ -88,7 +89,12 @@ const Movies: React.FC = () => {
                 {isLoading ? (
                     <div className="flex flex-col items-center justify-center py-20">
                         <Loader2 className="w-12 h-12 text-theme animate-spin mb-4" />
-                        <p className="text-zinc-500 font-medium">Loading movies...</p>
+                        <p className="text-zinc-500 font-medium italic uppercase tracking-widest text-xs">Syncing Movie Library...</p>
+                    </div>
+                ) : isCategoryLoading ? (
+                    <div className="flex flex-col items-center justify-center py-20 animate-in fade-in duration-300">
+                        <Loader2 className="w-10 h-10 text-theme animate-spin mb-4" />
+                        <p className="text-zinc-500 font-bold uppercase tracking-[0.2em] text-[10px]">Scanning film archives...</p>
                     </div>
                 ) : (
                     <>

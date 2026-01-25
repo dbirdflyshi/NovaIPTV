@@ -22,6 +22,7 @@ const LiveTV: React.FC = () => {
     const [categories, setCategories] = useState<Category[]>([]);
     const [channels, setChannels] = useState<LiveStream[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+    const [isCategoryLoading, setIsCategoryLoading] = useState(false);
     const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
     const [categorySearchQuery, setCategorySearchQuery] = useState('');
     const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -111,7 +112,11 @@ const LiveTV: React.FC = () => {
 
     useEffect(() => {
         const fetchChannels = async () => {
-            if (!client || !selectedCategory || selectedCategory.startsWith('custom_')) return;
+            if (!client || !selectedCategory || selectedCategory.startsWith('custom_')) {
+                setChannels([]);
+                return;
+            }
+            setIsCategoryLoading(true);
             try {
                 const streams = await client.getLiveStreams(selectedCategory);
                 setChannels(streams);
@@ -135,6 +140,8 @@ const LiveTV: React.FC = () => {
                 }
             } catch (error) {
                 console.error('Failed to fetch streams', error);
+            } finally {
+                setIsCategoryLoading(false);
             }
         };
         fetchChannels();
@@ -249,6 +256,14 @@ const LiveTV: React.FC = () => {
                     <div className="flex flex-col items-center justify-center h-64 space-y-4">
                         <Loader2 className="w-12 h-12 text-theme animate-spin" />
                         <p className="text-zinc-500 font-bold uppercase tracking-widest text-xs">Syncing Satellite Feed...</p>
+                    </div>
+                ) : isCategoryLoading ? (
+                    <div className="flex flex-col items-center justify-center h-64 space-y-4 animate-in fade-in duration-300">
+                        <div className="relative">
+                            <Loader2 className="w-10 h-10 text-theme animate-spin" />
+                            <div className="absolute inset-0 bg-theme/20 blur-xl rounded-full animate-pulse" />
+                        </div>
+                        <p className="text-zinc-500 font-bold uppercase tracking-[0.2em] text-[10px]">Tuning frequency...</p>
                     </div>
                 ) : filteredChannels.length > 0 ? (
                     <div className={viewMode === 'grid' ? "grid gap-4" : "space-y-2"} style={viewMode === 'grid' ? { gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' } : {}}>

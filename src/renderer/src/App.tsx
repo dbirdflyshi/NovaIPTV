@@ -24,11 +24,19 @@ const LoadingScreen = ({ onComplete }: { onComplete: () => void }) => {
   const [progress, setProgress] = React.useState(0);
   const [status, setStatus] = React.useState('Initializing...');
   const [errorDetails, setErrorDetails] = React.useState<string | null>(null);
+  const [updateAvailable, setUpdateAvailable] = React.useState<boolean>(false);
 
   const sync = React.useCallback(async () => {
     if (!client) return;
     setErrorDetails(null);
     setProgress(0);
+
+    // 1. Immediate Update Check (Don't await, let it run in background/IPC)
+    try {
+      // @ts-ignore: Check for updates via IPC
+      window.electron.ipcRenderer.invoke('check-for-updates').catch(() => { });
+    } catch (e) { }
+
     try {
       setStatus('Checking for cached data...');
       const loadCache = useAppStore.getState().loadCache;
@@ -87,7 +95,18 @@ const LoadingScreen = ({ onComplete }: { onComplete: () => void }) => {
   }, [client, onComplete, setCategories]);
 
   React.useEffect(() => {
+    // Listen for update notifications while syncing
+    // @ts-ignore
+    const removeListener = window.electron.ipcRenderer.on('update-status', (status: string) => {
+      if (status === 'available') {
+        setUpdateAvailable(true);
+      }
+    });
+
     sync();
+    return () => {
+      if (typeof removeListener === 'function') removeListener();
+    };
   }, [sync]);
 
   return (
@@ -104,6 +123,24 @@ const LoadingScreen = ({ onComplete }: { onComplete: () => void }) => {
           <span>{status}</span>
           <span>{progress}%</span>
         </div>
+
+        {updateAvailable && (
+          <div className="bg-theme/20 border border-theme/40 rounded-2xl p-6 animate-in fade-in zoom-in duration-500">
+            <h3 className="text-white font-black uppercase text-sm mb-2 italic">Update Ready!</h3>
+            <p className="text-zinc-400 text-xs font-medium mb-4 italic">A new version of Nova is available. You can update now to skip this sync process.</p>
+            <button
+              onClick={() => {
+                // @ts-ignore
+                window.electron.ipcRenderer.invoke('download-update');
+                // For immediate visual feedback, we can also just show a toast or change status
+                setStatus('Downloading Update...');
+              }}
+              className="btn-premium px-6 py-2.5 text-[10px] font-black uppercase tracking-widest"
+            >
+              Update & Restart
+            </button>
+          </div>
+        )}
 
         {errorDetails ? (
           <div className="space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-500">
