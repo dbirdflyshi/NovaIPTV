@@ -11,7 +11,11 @@ const persistentStorage = {
     if (isElectron()) {
       // @ts-ignore: IPC call to load settings from file system
       const data = await window.electron.ipcRenderer.invoke('iptv-load-settings');
-      if (data) return JSON.stringify(data);
+      if (data) {
+        // Zustand expects a string representing { state: ..., version: ... }
+        // Our main process returns the full object that was saved.
+        return JSON.stringify({ state: data.state, version: data.version || 0 });
+      }
     }
     return localStorage.getItem(name);
   },
@@ -20,7 +24,8 @@ const persistentStorage = {
       try {
         const parsed = JSON.parse(value);
         // @ts-ignore: IPC call to save settings to file system
-        await window.electron.ipcRenderer.invoke('iptv-save-settings', parsed.state);
+        // Send the WHOLE object (state + version) to be saved
+        await window.electron.ipcRenderer.invoke('iptv-save-settings', parsed);
       } catch (e) {
         console.error('Failed to save settings via IPC', e);
       }

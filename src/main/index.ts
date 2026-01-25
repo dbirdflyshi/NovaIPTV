@@ -210,7 +210,8 @@ app.whenReady().then(() => {
       const configDir = join(app.getPath('userData'), 'iptv_config');
       mkdirSync(configDir, { recursive: true });
       const filePath = join(configDir, 'settings.json');
-      writeFileSync(filePath, JSON.stringify(data));
+      // data is expected to be an object here
+      writeFileSync(filePath, JSON.stringify(data, null, 2));
       return { success: true };
     } catch (error: any) {
       log.error('[Settings Save Error]', error.message);

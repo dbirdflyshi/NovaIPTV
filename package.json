@@ -17,7 +17,7 @@
     "postinstall": "electron-builder install-app-deps",
     "build:unpack": "npm run build && electron-builder --dir",
     "build:win": "npm run build && electron-builder --win",
-    "build:mac": "electron-vite build && electron-builder --mac",
+    "build:mac": "mkdir -p build && sips -z 480 600 src/assets/installer/dmg-background.png --out build/dmg-background.jpg && sips -s format jpeg build/dmg-background.jpg && electron-vite build && electron-builder --mac",
     "build:linux": "electron-vite build && electron-builder --linux",
     "mobile:build": "npm run typecheck && vite build && npx cap sync",
     "mobile:ios": "npm run mobile:build && npx cap open ios",

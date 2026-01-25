@@ -33,7 +33,7 @@ mac:
   notarize: false
 dmg:
   artifactName: ${name}-${version}.${ext}
-  background: dmg-background.png
+  background: dmg-background.jpg
   iconSize: 120
   window:
     width: 600
