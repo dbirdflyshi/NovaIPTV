@@ -126,6 +126,11 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
+  ipcMain.on('renderer-log', (_event, { level, message }) => {
+    const logger = (log as any)[level] || log.info;
+    logger(`[Renderer] ${message}`);
+  });
+
   // IPTV Proxy Handler
   ipcMain.handle('iptv-request', async (_event, config) => {
     const action = config.params?.action || 'auth';
