@@ -128,10 +128,14 @@ app.whenReady().then(() => {
 
   // IPTV Proxy Handler
   ipcMain.handle('iptv-request', async (_event, config) => {
+    const action = config.params?.action || 'auth';
     try {
       const response = await axios({
         ...config,
-        timeout: 90000, // Increased to 90s for massive VOD/Series lists
+        timeout: 120000, // Increased to 120s for huge playlists
+        decompress: true,
+        maxContentLength: Infinity,
+        maxBodyLength: Infinity,
         headers: {
           'Accept': '*/*',
           'Accept-Language': 'en-US,en;q=0.9',
@@ -139,27 +143,32 @@ app.whenReady().then(() => {
           'User-Agent': BROWSER_UA,
           ...config.headers
         }
-      })
+      });
       
       const isArray = Array.isArray(response.data);
-      const dataSize = JSON.stringify(response.data).length;
-      console.log(`[IPC API Success] ${config.params?.action || 'auth'} | Size: ${(dataSize / 1024 / 1024).toFixed(2)}MB | Count: ${isArray ? response.data.length : 'N/A'}`);
+      const itemCount = isArray ? response.data.length : 'N/A';
+      log.info(`[IPC API Success] ${action} | Status: ${response.status} | Count: ${itemCount}`);
       
-      if (!isArray && config.params?.action?.startsWith('get_')) {
-          console.warn(`[IPC API Warning] ${config.params.action} did not return an array. Check credentials or account status.`);
+      if (!isArray && action.startsWith('get_')) {
+          log.warn(`[IPC API Warning] ${action} did not return an array. Check credentials or account status.`);
       }
       
-      return { data: response.data, status: response.status }
+      return { data: response.data, status: response.status };
     } catch (error: any) {
-      const status = error.response?.status;
-      const message = error.response?.data?.message || error.message || 'Network request failed';
-      console.error(`[IPC API Error] ${error.config?.url} failed (${status || 'no status'}):`, message);
+      if (error.code === 'ECONNABORTED' || error.message === 'aborted') {
+        log.error(`[IPC API Timeout/Abort] ${action} failed: Request took too long or was cancelled.`);
+      } else {
+        const status = error.response?.status;
+        const message = error.response?.data?.message || error.message || 'Network request failed';
+        log.error(`[IPC API Error] ${action} failed (${status || 'no status'}):`, message);
+      }
       
-      // Include status code in message so renderer can parse it if needed
+      const status = error.response?.status;
+      const message = error.response?.data?.message || error.message;
       const finalMessage = status ? `[Status ${status}] ${message}` : message;
       throw new Error(finalMessage);
     }
-  })
+  });
 
   // Disk Cache Handlers
   ipcMain.handle('iptv-save-cache', async (_event, { key, data }) => {

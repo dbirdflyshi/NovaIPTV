@@ -47,7 +47,7 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
         setIsRecovering(false);
 
         const handleHlsError = (_event: any, data: any) => {
-            console.error('[HLS Error]', data.type, data.details, data.fatal);
+            console.error('[LivePlayer] HLS Error:', data.type, data.details, 'Fatal:', data.fatal, 'URL:', url);
             if (data.fatal) {
                 switch (data.type) {
                     case Hls.ErrorTypes.NETWORK_ERROR:
@@ -90,8 +90,14 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
                 if (autoPlay) video.play().catch(() => setError("Interaction Required. Click play to start broadcast."));
             }
         } else {
+            console.log('[LivePlayer] Playing direct stream (likely .ts):', url);
             video.src = url;
-            if (autoPlay) video.play().catch(() => setError("Interaction Required. Click play to start broadcast."));
+            if (autoPlay) {
+                video.play().catch((err) => {
+                    console.error('[LivePlayer] Direct playback failed:', err);
+                    setError(`Playback failed. This format (.ts) might not be supported on your system. Try switching to HLS in Settings.`);
+                });
+            }
         }
 
         return () => {
