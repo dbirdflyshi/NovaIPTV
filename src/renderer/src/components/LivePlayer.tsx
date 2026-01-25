@@ -8,12 +8,111 @@ import {
   Volume2,
   VolumeX,
   Maximize2,
-  X
+  X,
+  Loader2,
+  Wifi,
+  WifiOff,
+  RefreshCw
 } from 'lucide-react'
-import Hls from 'hls.js'
+import Hls, { LoaderContext, LoaderConfiguration, LoaderCallbacks, HlsConfig, Loader } from 'hls.js'
+import mpegts from 'mpegts.js'
+import { isElectron } from '../utils/platform'
+
+// Custom loader that proxies requests through main process to bypass CORS/header issues
+class IPCLoader implements Loader<LoaderContext> {
+  private context!: LoaderContext
+  private config!: LoaderConfiguration
+  private callbacks!: LoaderCallbacks<LoaderContext>
+  private stats: any
+
+  constructor(config: HlsConfig) {
+    this.stats = {
+      loading: { start: 0, first: 0, end: 0 },
+      parsing: { start: 0, end: 0 },
+      buffering: { start: 0, first: 0, end: 0 },
+      aborted: false,
+      loaded: 0,
+      total: 0,
+      retry: 0,
+      bwEstimate: 0,
+      chunkCount: 0
+    }
+  }
+
+  destroy(): void {}
+
+  abort(): void {
+    this.stats.aborted = true
+    if (this.callbacks.onAbort) {
+      this.callbacks.onAbort(this.stats, this.context, null)
+    }
+  }
+
+  load(context: LoaderContext, config: LoaderConfiguration, callbacks: LoaderCallbacks<LoaderContext>): void {
+    this.context = context
+    this.config = config
+    this.callbacks = callbacks
+    this.stats.loading.start = performance.now()
+
+    if (isElectron()) {
+      window.electron.ipcRenderer
+        .invoke('iptv-request', {
+          method: 'GET',
+          url: context.url,
+          responseType: context.responseType === 'arraybuffer' ? 'arraybuffer' : 'text'
+        })
+        .then((response: any) => {
+          this.stats.loading.first = this.stats.loading.end = performance.now()
+          this.stats.loaded = response.data?.byteLength || response.data?.length || 0
+          this.stats.total = this.stats.loaded
+
+          const loaderResponse = {
+            url: context.url,
+            data: response.data
+          }
+
+          callbacks.onSuccess(loaderResponse, this.stats, context, null)
+        })
+        .catch((error: Error) => {
+          console.error('[IPCLoader] Request failed:', context.url, error)
+          callbacks.onError({ code: 403, text: error.message }, context, null, this.stats)
+        })
+    } else {
+      const xhr = new XMLHttpRequest()
+      xhr.open('GET', context.url, true)
+      xhr.responseType = context.responseType as XMLHttpRequestResponseType
+      xhr.onload = () => {
+        this.stats.loading.first = this.stats.loading.end = performance.now()
+        this.stats.loaded = xhr.response?.byteLength || xhr.response?.length || 0
+        this.stats.total = this.stats.loaded
+
+        if (xhr.status >= 200 && xhr.status < 300) {
+          callbacks.onSuccess({ url: context.url, data: xhr.response }, this.stats, context, xhr)
+        } else {
+          callbacks.onError({ code: xhr.status, text: xhr.statusText }, context, xhr, this.stats)
+        }
+      }
+      xhr.onerror = () => {
+        callbacks.onError({ code: 0, text: 'Network error' }, context, xhr, this.stats)
+      }
+      xhr.send()
+    }
+  }
+}
 import { useAppStore } from '../store/useAppStore'
 import GuideSidebar from './GuideSidebar'
 import EPGChart from './EPGChart'
+
+// Playback status types
+type PlaybackStatus = 
+  | 'connecting'
+  | 'trying-mpegts'
+  | 'trying-hls'
+  | 'trying-external'
+  | 'playing'
+  | 'buffering'
+  | 'error'
+  | 'recovering'
 
 interface LivePlayerProps {
   url: string
@@ -39,160 +138,287 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
     setPipStream
   } = useAppStore()
   const [error, setError] = useState<string | null>(null)
-  const [isRecovering, setIsRecovering] = useState(false)
+  const [playbackStatus, setPlaybackStatus] = useState<PlaybackStatus>('connecting')
+  const [statusMessage, setStatusMessage] = useState<string>('Connecting to stream...')
   const [isPlaying, setIsPlaying] = useState(false)
   const [isMuted, setIsMuted] = useState(false)
   const [showControls, setShowControls] = useState(true)
+  const [usingExternalPlayer, setUsingExternalPlayer] = useState(false)
+  const [playbackMethod, setPlaybackMethod] = useState<'mpegts' | 'hls' | 'external' | null>(null)
   const controlsTimeout = useRef<NodeJS.Timeout | null>(null)
+  const hlsRef = useRef<Hls | null>(null)
+  const mpegtsPlayerRef = useRef<mpegts.Player | null>(null)
+  const hlsFailCount = useRef(0)
 
   const currentStreamId = activeStream?.streamId
   const isFavorited = currentStreamId ? favorites.live.includes(currentStreamId) : false
 
+  // Get direct .ts URL from the stream URL
+  const getDirectTsUrl = () => {
+    let streamUrl = url
+    if (url.includes('.m3u8')) {
+      streamUrl = url.replace('.m3u8', '.ts').replace('?output=hls', '')
+    } else if (!url.includes('.ts') && !url.includes('.mp4')) {
+      streamUrl = url.replace(/\?.*$/, '') + '.ts'
+    }
+    return streamUrl
+  }
+
+  // Get HLS URL
+  const getHlsUrl = () => {
+    let hlsUrl = url.replace(/\.ts$/, '.m3u8')
+    if (hlsUrl.includes('/live/') && !hlsUrl.includes('output=')) {
+      hlsUrl = hlsUrl + (hlsUrl.includes('?') ? '&' : '?') + 'output=hls'
+    }
+    return hlsUrl
+  }
+
+  // Try mpegts.js for direct TS stream (prioritized)
+  const tryMpegtsStream = async (videoElement: HTMLVideoElement): Promise<boolean> => {
+    if (!mpegts.isSupported()) {
+      console.log('[LivePlayer] mpegts.js not supported')
+      return false
+    }
+    
+    const directUrl = getDirectTsUrl()
+    setPlaybackStatus('trying-mpegts')
+    setStatusMessage('Trying direct stream...')
+    console.log('[LivePlayer] Trying mpegts.js with:', directUrl)
+    
+    try {
+      const player = mpegts.createPlayer({
+        type: 'mpegts',
+        isLive: true,
+        url: directUrl,
+        cors: true
+      }, {
+        enableWorker: true,
+        lazyLoadMaxDuration: 3 * 60,
+        seekType: 'range'
+      })
+      
+      mpegtsPlayerRef.current = player
+      player.attachMediaElement(videoElement)
+      player.load()
+      
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timeout')), 10000)
+        
+        player.on(mpegts.Events.ERROR, (type: string, detail: string) => {
+          clearTimeout(timeout)
+          console.error('[LivePlayer] mpegts error:', type, detail)
+          reject(new Error(`${type}: ${detail}`))
+        })
+        
+        videoElement.onloadeddata = () => {
+          clearTimeout(timeout)
+          resolve()
+        }
+      })
+      
+      await player.play()
+      console.log('[LivePlayer] mpegts.js stream playing!')
+      setPlaybackMethod('mpegts')
+      setPlaybackStatus('playing')
+      setStatusMessage('Direct stream connected')
+      setError(null)
+      setIsPlaying(true)
+      return true
+    } catch (e) {
+      console.error('[LivePlayer] mpegts.js failed:', e)
+      if (mpegtsPlayerRef.current) {
+        mpegtsPlayerRef.current.destroy()
+        mpegtsPlayerRef.current = null
+      }
+      return false
+    }
+  }
+
+  // Try HLS.js as fallback
+  const tryHlsStream = (videoElement: HTMLVideoElement): Promise<boolean> => {
+    return new Promise((resolve) => {
+      if (!Hls.isSupported()) {
+        console.log('[LivePlayer] HLS.js not supported')
+        resolve(false)
+        return
+      }
+
+      const hlsUrl = getHlsUrl()
+      setPlaybackStatus('trying-hls')
+      setStatusMessage('Trying HLS stream...')
+      console.log('[LivePlayer] Trying HLS.js with:', hlsUrl)
+
+      const hls = new Hls({
+        enableWorker: false,
+        lowLatencyMode: false,
+        backBufferLength: 90,
+        maxBufferLength: 30,
+        maxMaxBufferLength: 120,
+        manifestLoadingTimeOut: 15000,
+        manifestLoadingMaxRetry: 3,
+        manifestLoadingRetryDelay: 1000,
+        fragLoadingTimeOut: 15000,
+        fragLoadingMaxRetry: 3,
+        fragLoadingRetryDelay: 1000,
+        levelLoadingTimeOut: 15000,
+        levelLoadingMaxRetry: 3,
+        levelLoadingRetryDelay: 1000,
+        maxFragLookUpTolerance: 0.25,
+        startFragPrefetch: false,
+        loader: isElectron() ? IPCLoader : undefined,
+        xhrSetup: (xhr: XMLHttpRequest): void => {
+          xhr.withCredentials = false
+        }
+      })
+
+      hlsRef.current = hls
+      let resolved = false
+      const timeout = setTimeout(() => {
+        if (!resolved) {
+          resolved = true
+          hls.destroy()
+          hlsRef.current = null
+          resolve(false)
+        }
+      }, 20000)
+
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        const statusCode = data.response?.code || data.response?.status
+        console.error('[LivePlayer] HLS Error:', data.type, data.details, statusCode)
+        
+        if (statusCode === 403) {
+          hlsFailCount.current++
+        }
+        
+        if (data.fatal || hlsFailCount.current >= 3) {
+          if (!resolved) {
+            resolved = true
+            clearTimeout(timeout)
+            hls.destroy()
+            hlsRef.current = null
+            resolve(false)
+          }
+        }
+      })
+
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        videoElement.play().then(() => {
+          if (!resolved) {
+            resolved = true
+            clearTimeout(timeout)
+            setPlaybackMethod('hls')
+            setPlaybackStatus('playing')
+            setStatusMessage('HLS stream connected')
+            setError(null)
+            setIsPlaying(true)
+            resolve(true)
+          }
+        }).catch(() => {
+          if (!resolved) {
+            resolved = true
+            clearTimeout(timeout)
+            resolve(false)
+          }
+        })
+      })
+
+      hls.loadSource(hlsUrl)
+      hls.attachMedia(videoElement)
+    })
+  }
+
+  // Try external player as last resort
+  const tryExternalPlayer = async (): Promise<boolean> => {
+    if (!isElectron()) return false
+    
+    const streamUrl = getDirectTsUrl()
+    setPlaybackStatus('trying-external')
+    setStatusMessage('Opening external player...')
+    console.log('[LivePlayer] Trying external player:', streamUrl)
+    
+    try {
+      const result = await window.electron.ipcRenderer.invoke('play-external', { url: streamUrl, title })
+      if (result.success) {
+        console.log('[LivePlayer] External player started:', result.player)
+        setPlaybackMethod('external')
+        setUsingExternalPlayer(true)
+        setPlaybackStatus('playing')
+        setStatusMessage(`Playing in ${result.player}`)
+        setError(null)
+        setIsPlaying(true)
+        return true
+      }
+    } catch (e) {
+      console.error('[LivePlayer] External player failed:', e)
+    }
+    return false
+  }
+
+  // Main playback initialization
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
 
-    let hls: Hls | null = null
+    let cancelled = false
+    hlsFailCount.current = 0
+    setPlaybackStatus('connecting')
+    setStatusMessage('Connecting to stream...')
     setError(null)
-    setIsRecovering(false)
+    setPlaybackMethod(null)
 
-    const handleHlsError = (_event: any, data: any) => {
-      // Safe access to response status
-      const statusCode = data.response?.code || data.response?.status
+    const initPlayback = async () => {
+      // 1. Try mpegts.js first (direct .ts stream - most reliable for IPTV)
+      if (!cancelled && await tryMpegtsStream(video)) {
+        return
+      }
 
-      console.error('[LivePlayer] HLS Error:', {
-        type: data.type,
-        details: data.details,
-        fatal: data.fatal,
-        url,
-        status: statusCode,
-        error: data.error
-      })
+      // 2. Fall back to HLS.js
+      if (!cancelled && await tryHlsStream(video)) {
+        return
+      }
 
-      if (data.fatal) {
-        switch (data.type) {
-          case Hls.ErrorTypes.NETWORK_ERROR:
-            if (statusCode === 403) {
-              setError('Access Denied (403). The provider might be blocking this request.')
-              hls?.destroy()
-            } else {
-              console.log('[LivePlayer] Network error encountered, attempting recovery...')
-              setIsRecovering(true)
-              hls?.startLoad()
-            }
-            break
-          case Hls.ErrorTypes.MEDIA_ERROR:
-            console.log('[LivePlayer] Media error encountered, attempting recovery...')
-            setIsRecovering(true)
-            hls?.recoverMediaError()
-            break
-          default:
-            setError(`Playback failed: ${data.details} (${statusCode || 'Unknown Error'})`)
-            hls?.destroy()
-            break
-        }
+      // 3. Try external player as last resort
+      if (!cancelled && await tryExternalPlayer()) {
+        return
+      }
+
+      // All methods failed
+      if (!cancelled) {
+        setPlaybackStatus('error')
+        setStatusMessage('Unable to play stream')
+        setError('Stream unavailable. The provider may be blocking playback.')
       }
     }
 
-    if (url.includes('.m3u8') || !url.includes('.')) {
-      if (Hls.isSupported()) {
-        hls = new Hls({
-          enableWorker: false, // Critical for Windows stability
-          lowLatencyMode: false,
-          backBufferLength: 90,
-          maxBufferLength: 60,
-          maxMaxBufferLength: 600, // Increased buffer for stability
-          manifestLoadingTimeOut: 30000,
-          manifestLoadingMaxRetry: 10, // Increased retries
-          manifestLoadingRetryDelay: 2000,
-          fragLoadingTimeOut: 30000,
-          fragLoadingMaxRetry: 20, // Significantly increased for Windows "fragloaderror"
-          fragLoadingRetryDelay: 1000,
-          fragLoadingMaxRetryTimeout: 64000,
-          levelLoadingTimeOut: 30000,
-          levelLoadingMaxRetry: 10,
-          levelLoadingRetryDelay: 2000,
-          xhrSetup: (xhr: XMLHttpRequest): void => {
-            xhr.withCredentials = false
-          }
-        })
-
-        hls.on(Hls.Events.ERROR, handleHlsError)
-        hls.loadSource(url)
-        hls.attachMedia(video)
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          setIsRecovering(false)
-          if (autoPlay) {
-            video
-              .play()
-              .catch(() => setError('Interaction Required. Click play to start broadcast.'))
-          }
-        })
-      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = url
-        if (autoPlay)
-          video.play().catch(() => setError('Interaction Required. Click play to start broadcast.'))
-      }
-    } else {
-      console.log('[LivePlayer] Playing direct stream (likely .ts):', url)
-      video.src = url
-      if (autoPlay) {
-        video.play().catch((err) => {
-          console.error('[LivePlayer] Direct playback failed:', err)
-          setError(
-            `Playback failed. This format (.ts) might not be supported on your system. Try switching to HLS in Settings.`
-          )
-        })
-      }
-    }
+    initPlayback()
 
     return () => {
-      if (hls) hls.destroy()
+      cancelled = true
+      if (hlsRef.current) {
+        hlsRef.current.destroy()
+        hlsRef.current = null
+      }
+      if (mpegtsPlayerRef.current) {
+        mpegtsPlayerRef.current.destroy()
+        mpegtsPlayerRef.current = null
+      }
+      if (isElectron() && usingExternalPlayer) {
+        window.electron.ipcRenderer.invoke('stop-external')
+      }
     }
   }, [url, autoPlay])
 
-  const togglePlay = () => {
-    if (!videoRef.current) return
-    if (videoRef.current.paused) {
-      videoRef.current.play()
-      setIsPlaying(true)
-    } else {
-      videoRef.current.pause()
-      setIsPlaying(false)
-    }
-  }
+  // Channel navigation
+  const currentIndex = allLiveStreams.findIndex((s) => s.stream_id === currentStreamId)
+  const hasPrev = currentIndex > 0
+  const hasNext = currentIndex < allLiveStreams.length - 1
 
-  const toggleMute = () => {
-    if (!videoRef.current) return
-    videoRef.current.muted = !videoRef.current.muted
-    setIsMuted(videoRef.current.muted)
-  }
-
-  const handleNext = () => {
-    if (!currentStreamId || !client) return
-    const index = allLiveStreams.findIndex((s) => s.stream_id === currentStreamId)
-    if (index !== -1 && index < allLiveStreams.length - 1) {
-      const next = allLiveStreams[index + 1]
-      setActiveStream({
-        url: client.getLiveStreamUrl(next.stream_id),
-        title: next.name,
-        type: 'live',
-        streamId: next.stream_id
-      })
-    }
-  }
-
-  const handlePrev = () => {
-    if (!currentStreamId || !client) return
-    const index = allLiveStreams.findIndex((s) => s.stream_id === currentStreamId)
-    if (index > 0) {
-      const prev = allLiveStreams[index - 1]
-      setActiveStream({
-        url: client.getLiveStreamUrl(prev.stream_id),
-        title: prev.name,
-        type: 'live',
-        streamId: prev.stream_id
-      })
+  const goToChannel = (direction: 'prev' | 'next') => {
+    const newIndex = direction === 'prev' ? currentIndex - 1 : currentIndex + 1
+    if (newIndex >= 0 && newIndex < allLiveStreams.length) {
+      const stream = allLiveStreams[newIndex]
+      const streamUrl = client?.getStreamUrl(stream.stream_id, 'live') || ''
+      setActiveStream({ url: streamUrl, title: stream.name, type: 'live', streamId: stream.stream_id })
     }
   }
 
@@ -202,150 +428,253 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
     controlsTimeout.current = setTimeout(() => setShowControls(false), 3000)
   }
 
+  const togglePlay = () => {
+    if (!videoRef.current || usingExternalPlayer) return
+    if (videoRef.current.paused) videoRef.current.play()
+    else videoRef.current.pause()
+  }
+
+  const toggleMute = () => {
+    if (!videoRef.current) return
+    videoRef.current.muted = !videoRef.current.muted
+    setIsMuted(videoRef.current.muted)
+  }
+
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
-      if (containerRef.current?.requestFullscreen) {
-        containerRef.current.requestFullscreen()
-      } else if ((containerRef.current as any)?.webkitRequestFullscreen) {
-        ;(containerRef.current as any).webkitRequestFullscreen()
-      }
+      containerRef.current?.requestFullscreen()
     } else {
-      if (document.exitFullscreen) {
-        document.exitFullscreen()
+      document.exitFullscreen()
+    }
+  }
+
+  const handlePiP = () => {
+    if (activeStream) {
+      setPipStream(activeStream)
+      onClose?.()
+    }
+  }
+
+  const handleToggleFavorite = () => {
+    if (currentStreamId) toggleFavorite(currentStreamId, 'live')
+  }
+
+  const retryPlayback = () => {
+    // Force re-render with same URL
+    setError(null)
+    setPlaybackStatus('connecting')
+    setStatusMessage('Retrying...')
+    // Trigger useEffect by forcing a state change
+    const video = videoRef.current
+    if (video) {
+      video.src = ''
+    }
+    // Small delay then reinit
+    setTimeout(() => {
+      if (hlsRef.current) hlsRef.current.destroy()
+      if (mpegtsPlayerRef.current) mpegtsPlayerRef.current.destroy()
+      hlsRef.current = null
+      mpegtsPlayerRef.current = null
+      hlsFailCount.current = 0
+      // Trigger effect
+      setPlaybackMethod(null)
+    }, 100)
+  }
+
+  // Status indicator component
+  const StatusIndicator = () => {
+    if (playbackStatus === 'playing' && isPlaying) return null
+    
+    const getStatusIcon = () => {
+      switch (playbackStatus) {
+        case 'connecting':
+        case 'trying-mpegts':
+        case 'trying-hls':
+        case 'trying-external':
+        case 'buffering':
+        case 'recovering':
+          return <Loader2 className="w-5 h-5 animate-spin" />
+        case 'error':
+          return <WifiOff className="w-5 h-5" />
+        case 'playing':
+          return <Wifi className="w-5 h-5" />
+        default:
+          return <Loader2 className="w-5 h-5 animate-spin" />
       }
     }
+
+    const getStatusColor = () => {
+      switch (playbackStatus) {
+        case 'error':
+          return 'bg-red-500/20 border-red-500/50 text-red-400'
+        case 'playing':
+          return 'bg-green-500/20 border-green-500/50 text-green-400'
+        default:
+          return 'bg-white/10 border-white/20 text-white/80'
+      }
+    }
+
+    return (
+      <div className={`absolute top-4 left-4 z-30 flex items-center gap-2 px-3 py-2 rounded-full border backdrop-blur-xl text-xs font-medium ${getStatusColor()}`}>
+        {getStatusIcon()}
+        <span>{statusMessage}</span>
+        {playbackMethod && playbackStatus === 'playing' && (
+          <span className="text-white/40 ml-1">({playbackMethod})</span>
+        )}
+      </div>
+    )
   }
 
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full bg-black flex items-center justify-center overflow-hidden group"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 backdrop-blur-3xl p-4 md:p-8"
       onMouseMove={handleMouseMove}
       onMouseLeave={() => setShowControls(false)}
-      style={{ cursor: showControls ? 'default' : 'none' }}
     >
-      <video
-        ref={videoRef}
-        className="w-full h-full object-contain"
-        playsInline
-        onPlay={() => {
-          setIsPlaying(true)
-          setError(null)
-        }}
-        onPause={() => setIsPlaying(false)}
-        onClick={togglePlay}
-      />
+      {/* Guide Sidebar */}
+      {isGuideOpen && <GuideSidebar />}
+      
+      {/* EPG Chart */}
+      {isEPGOpen && <EPGChart />}
 
-      {/* Custom UI Overlay */}
-      <div
-        className={`absolute inset-0 z-20 bg-gradient-to-t from-black/80 via-transparent to-black/60 transition-opacity duration-500 flex flex-col ${showControls || !isPlaying ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
-      >
-        {/* Top Bar */}
-        <div className="p-8 flex items-center justify-between">
-          <div className="flex flex-col">
-            <h3 className="text-2xl font-black text-white uppercase tracking-tighter italic drop-shadow-2xl">
-              {title || 'Live Broadcast'}
-            </h3>
+      <div className="relative w-full h-full max-w-[95vw] max-h-[90vh] aspect-video bg-black rounded-3xl overflow-hidden shadow-[0_0_100px_rgba(0,0,0,0.8)]">
+        <video
+          ref={videoRef}
+          className="w-full h-full object-contain"
+          autoPlay={autoPlay}
+          playsInline
+          muted={isMuted}
+          onPlay={() => { setIsPlaying(true); setPlaybackStatus('playing') }}
+          onPause={() => setIsPlaying(false)}
+          onWaiting={() => { setPlaybackStatus('buffering'); setStatusMessage('Buffering...') }}
+          onPlaying={() => { setPlaybackStatus('playing'); setStatusMessage('Connected') }}
+          onClick={togglePlay}
+          style={{ cursor: showControls ? 'default' : 'none' }}
+        />
+
+        {/* Status Indicator */}
+        <StatusIndicator />
+
+        {/* UI Overlay */}
+        <div
+          className={`absolute inset-0 z-20 bg-gradient-to-t from-black/80 via-transparent to-black/60 transition-opacity duration-500 flex flex-col ${showControls || !isPlaying ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
+        >
+          {/* Top Bar */}
+          <div className="p-8 flex items-center justify-between">
+            <div>
+              <h3 className="text-2xl font-black text-white uppercase tracking-tighter italic drop-shadow-2xl">
+                {title || 'Live TV'}
+              </h3>
+              <div className="text-[10px] font-black text-zinc-400 uppercase tracking-widest mt-1 flex items-center gap-2">
+                {playbackMethod === 'mpegts' && 'Direct Stream'}
+                {playbackMethod === 'hls' && 'HLS Stream'}
+                {playbackMethod === 'external' && 'External Player'}
+                {!playbackMethod && 'Connecting...'}
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={handleToggleFavorite}
+                className={`p-3 rounded-full transition-all backdrop-blur-xl border ${
+                  isFavorited
+                    ? 'bg-theme/20 border-theme/50 text-theme'
+                    : 'bg-white/5 hover:bg-white/10 border-white/10 text-white'
+                }`}
+              >
+                <Star size={20} fill={isFavorited ? 'currentColor' : 'none'} />
+              </button>
+              {onClose && (
+                <button
+                  onClick={onClose}
+                  className="p-3 rounded-full bg-white/5 hover:bg-white/10 text-white transition-all backdrop-blur-xl border border-white/10"
+                >
+                  <X size={24} />
+                </button>
+              )}
+            </div>
           </div>
 
-          <button
-            onClick={(e) => {
-              e.stopPropagation()
-              if (activeStream) {
-                setPipStream(activeStream)
-                setActiveStream(null)
-              }
-              onClose?.()
-            }}
-            className="p-3 rounded-full bg-white/5 hover:bg-theme text-white transition-all backdrop-blur-xl border border-white/10 hover:scale-110 active:scale-95 z-30"
-            title="Minimize to PiP"
-          >
-            <X size={24} />
-          </button>
-        </div>
-
-        {/* Bottom Bar */}
-        <div className="mt-auto p-12 flex flex-col pointer-events-none">
-          <div className="grid grid-cols-3 items-center pointer-events-auto">
-            {/* Left: Volume & Favorite */}
-            <div className="flex items-center space-x-8">
+          {/* Center Play Button (when paused) */}
+          {!isPlaying && !error && playbackStatus === 'playing' && (
+            <div className="flex-1 flex items-center justify-center">
               <button
-                onClick={(e) => {
-                  e.stopPropagation()
-                  toggleMute()
-                }}
+                onClick={togglePlay}
+                className="w-24 h-24 flex items-center justify-center rounded-full bg-white/10 backdrop-blur-xl text-white hover:scale-110 active:scale-95 transition-all border border-white/20"
+              >
+                <Play size={48} fill="currentColor" className="ml-2" />
+              </button>
+            </div>
+          )}
+
+          {/* Bottom Bar */}
+          <div className="mt-auto p-8 flex items-center justify-between">
+            <div className="flex items-center space-x-4">
+              <button
+                onClick={toggleMute}
                 className="text-white/70 hover:text-white transition-colors"
               >
                 {isMuted ? <VolumeX size={24} /> : <Volume2 size={24} />}
               </button>
-
-              {currentStreamId && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    toggleFavorite('live', currentStreamId)
-                  }}
-                  className={`transition-colors ${isFavorited ? 'text-yellow-500' : 'text-white/70 hover:text-white'}`}
-                >
-                  <Star size={24} fill={isFavorited ? 'currentColor' : 'none'} />
-                </button>
-              )}
+              <button
+                onClick={toggleGuide}
+                className={`px-4 py-2 rounded-full text-xs font-black uppercase tracking-wider transition-all ${
+                  isGuideOpen
+                    ? 'bg-theme text-white'
+                    : 'bg-white/5 text-white/70 hover:bg-white/10 hover:text-white border border-white/10'
+                }`}
+              >
+                Guide
+              </button>
+              <button
+                onClick={toggleEPG}
+                className={`px-4 py-2 rounded-full text-xs font-black uppercase tracking-wider transition-all ${
+                  isEPGOpen
+                    ? 'bg-theme text-white'
+                    : 'bg-white/5 text-white/70 hover:bg-white/10 hover:text-white border border-white/10'
+                }`}
+              >
+                EPG
+              </button>
             </div>
 
-            {/* Middle: Playback Controls */}
-            <div className="flex items-center justify-center space-x-12">
+            <div className="flex items-center space-x-6">
               <button
-                onClick={(e) => {
-                  e.stopPropagation()
-                  handlePrev()
-                }}
-                className="p-2 text-white/50 hover:text-white transition-all transform hover:scale-110 active:scale-95"
+                onClick={() => goToChannel('prev')}
+                disabled={!hasPrev}
+                className={`text-white/50 hover:text-white transition-all transform hover:scale-110 active:scale-95 ${!hasPrev && 'opacity-30 cursor-not-allowed'}`}
               >
-                <SkipBack size={32} />
+                <SkipBack size={28} />
               </button>
-
               <button
-                onClick={(e) => {
-                  e.stopPropagation()
-                  togglePlay()
-                }}
-                className="w-20 h-20 flex items-center justify-center rounded-full bg-theme text-white shadow-[0_0_50px_rgba(var(--theme-primary-rgb),0.5)] transform hover:scale-110 active:scale-95 transition-all"
+                onClick={togglePlay}
+                disabled={usingExternalPlayer}
+                className="w-16 h-16 flex items-center justify-center rounded-full bg-theme text-white shadow-[0_0_30px_rgba(var(--theme-primary-rgb),0.3)] hover:scale-110 active:scale-95 transition-all disabled:opacity-50"
               >
                 {isPlaying ? (
-                  <Pause size={40} fill="currentColor" />
+                  <Pause size={32} fill="currentColor" />
                 ) : (
-                  <Play size={40} fill="currentColor" className="ml-1" />
+                  <Play size={32} fill="currentColor" className="ml-1" />
                 )}
               </button>
-
               <button
-                onClick={(e) => {
-                  e.stopPropagation()
-                  handleNext()
-                }}
-                className="p-2 text-white/50 hover:text-white transition-all transform hover:scale-110 active:scale-95"
+                onClick={() => goToChannel('next')}
+                disabled={!hasNext}
+                className={`text-white/50 hover:text-white transition-all transform hover:scale-110 active:scale-95 ${!hasNext && 'opacity-30 cursor-not-allowed'}`}
               >
-                <SkipForward size={32} />
+                <SkipForward size={28} />
               </button>
             </div>
 
-            {/* Right: Fullscreen & Guide & EPG */}
-            <div className="flex justify-end items-center space-x-6">
+            <div className="flex items-center space-x-4">
               <button
-                onClick={(e) => {
-                  e.stopPropagation()
-                  toggleEPG()
-                }}
-                className={`text-[10px] font-black uppercase tracking-widest px-4 py-2 rounded-full border transition-all ${isEPGOpen ? 'bg-theme text-white border-theme shadow-lg shadow-theme/20' : 'text-white/50 border-white/10 hover:text-white hover:border-white/20'}`}
+                onClick={handlePiP}
+                className="px-4 py-2 rounded-full bg-white/5 text-white/70 hover:bg-white/10 hover:text-white text-xs font-black uppercase tracking-wider transition-all border border-white/10"
               >
-                Schedule
+                PiP
               </button>
-
               <button
-                onClick={(e) => {
-                  e.stopPropagation()
-                  toggleFullscreen()
-                }}
+                onClick={toggleFullscreen}
                 className="text-white/70 hover:text-white transition-colors transform hover:scale-110 active:scale-95"
               >
                 <Maximize2 size={24} />
@@ -353,38 +682,56 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
             </div>
           </div>
         </div>
+
+        {/* Error Overlay */}
+        {error && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/90 backdrop-blur-md z-50">
+            <WifiOff className="w-16 h-16 text-red-400 mb-4" />
+            <div className="text-white text-lg font-black uppercase mb-2 tracking-widest">
+              Playback Error
+            </div>
+            <p className="text-zinc-400 text-sm mb-6 text-center max-w-md px-4">{error}</p>
+            <div className="flex gap-3">
+              <button
+                onClick={retryPlayback}
+                className="px-6 py-3 bg-theme text-white rounded-full text-xs font-black uppercase tracking-widest transition-all hover:scale-105 active:scale-95 flex items-center gap-2"
+              >
+                <RefreshCw size={16} />
+                Retry
+              </button>
+              {onClose && (
+                <button
+                  onClick={onClose}
+                  className="px-6 py-3 bg-white/10 text-white rounded-full text-xs font-black uppercase tracking-widest transition-all hover:scale-105 active:scale-95"
+                >
+                  Close
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* External Player Notice */}
+        {usingExternalPlayer && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-md z-40">
+            <div className="text-6xl mb-4">🎬</div>
+            <div className="text-white text-lg font-black uppercase mb-2 tracking-widest">
+              Playing in External Player
+            </div>
+            <p className="text-zinc-400 text-sm mb-6">
+              The stream is playing in {playbackMethod === 'external' ? 'mpv' : 'external player'}
+            </p>
+            {onClose && (
+              <button
+                onClick={onClose}
+                className="px-6 py-3 bg-white/10 text-white rounded-full text-xs font-black uppercase tracking-widest transition-all hover:scale-105 active:scale-95"
+              >
+                Close
+              </button>
+            )}
+          </div>
+        )}
       </div>
-
-      {error && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-md p-8 text-center space-y-4 z-50">
-          <div className="w-16 h-16 bg-theme/20 rounded-full flex items-center justify-center border border-theme/30">
-            <Play size={32} className="text-theme" />
-          </div>
-          <div className="space-y-1">
-            <h4 className="text-white font-black uppercase tracking-widest text-sm">Signal Lost</h4>
-            <p className="text-zinc-500 text-xs font-medium max-w-xs">{error}</p>
-          </div>
-          <button
-            onClick={() => window.location.reload()}
-            className="px-8 py-3 bg-white text-black hover:bg-zinc-200 rounded-full text-xs font-black uppercase tracking-widest transition-all active:scale-95 flex items-center gap-2 shadow-2xl"
-          >
-            <Play size={16} fill="currentColor" />
-            Retry Connection
-          </button>
-        </div>
-      )}
-
-      {isRecovering && !error && (
-        <div className="absolute bottom-10 right-10 flex items-center space-x-3 bg-black/60 backdrop-blur-xl px-4 py-2 rounded-full border border-white/10">
-          <div className="w-2 h-2 bg-theme rounded-full animate-pulse shadow-theme" />
-          <span className="text-[10px] font-black text-white uppercase tracking-widest">
-            Recovering Stream...
-          </span>
-        </div>
-      )}
-
-      <GuideSidebar isOpen={isGuideOpen} onClose={toggleGuide} />
-      <EPGChart />
     </div>
   )
 }

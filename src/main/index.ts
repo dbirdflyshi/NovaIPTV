@@ -6,6 +6,7 @@ import log from 'electron-log'
 import axios from 'axios'
 import http from 'http'
 import https from 'https'
+import { spawn, ChildProcess } from 'child_process'
 import icon from '../../resources/icon.png?asset'
 
 autoUpdater.logger = log
@@ -13,8 +14,8 @@ if (autoUpdater.logger && 'transports' in autoUpdater.logger) {
   ;(autoUpdater.logger as any).transports.file.level = 'info'
 }
 
-const BROWSER_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+// VLC-like User-Agent - works better with IPTV providers than browser UA
+const BROWSER_UA = 'VLC/3.0.20 LibVLC/3.0.20'
 
 // Override console with electron-log
 Object.assign(console, log.functions)
@@ -79,32 +80,9 @@ function createWindow(): void {
         url.searchParams.has('token')
 
       if (isStreamRequest && !url.pathname.endsWith('.php')) {
-        // Robust Case-Insensitive Header Cleaning
-        const headersToDelete = [
-          'origin',
-          'x-requested-with',
-          'sec-fetch-mode',
-          'sec-fetch-site',
-          'sec-fetch-dest',
-          'sec-fetch-user',
-          'sec-ch-ua',
-          'sec-ch-ua-mobile',
-          'sec-ch-ua-platform',
-          'pragma',
-          'cache-control'
-        ]
-
-        Object.keys(requestHeaders).forEach((header) => {
-          if (headersToDelete.includes(header.toLowerCase())) {
-            delete requestHeaders[header]
-          }
-        })
-
+        // Minimal header modification - only set User-Agent like VLC/Smarters do
+        // Don't delete headers - that can trigger anti-bot detection
         requestHeaders['User-Agent'] = BROWSER_UA
-
-        // Force Referer to host root to mimic direct browser access
-        const originUrl = `${url.protocol}//${url.host}/`
-        requestHeaders['Referer'] = originUrl
 
         return callback({ requestHeaders })
       }
@@ -194,19 +172,133 @@ app.whenReady().then(() => {
   const httpsAgent = new https.Agent({ keepAlive: true, timeout: 60000, rejectUnauthorized: false })
   ;(httpsAgent as any).freeSocketTimeout = 30000
 
+  // VOD Streaming Proxy Server - serves video content from localhost to bypass CORS
+  let proxyPort = 47842
+  const proxyServer = http.createServer(async (req, res) => {
+    const targetUrl = req.url?.slice(1) // Remove leading /
+    if (!targetUrl) {
+      res.writeHead(400)
+      res.end('Missing URL')
+      return
+    }
+
+    try {
+      const decodedUrl = decodeURIComponent(targetUrl)
+      log.info(`[VOD Proxy] Proxying: ${decodedUrl}`)
+
+      const urlObj = new URL(decodedUrl)
+      const isHttps = urlObj.protocol === 'https:'
+      const lib = isHttps ? https : http
+      const agent = isHttps ? httpsAgent : httpAgent
+
+      // Parse range header for seeking support
+      const rangeHeader = req.headers.range
+
+      const proxyReq = lib.request(
+        decodedUrl,
+        {
+          method: 'GET',
+          agent,
+          headers: {
+            'User-Agent': BROWSER_UA,
+            'Accept': '*/*',
+            'Accept-Encoding': 'identity',
+            'Referer': `${urlObj.protocol}//${urlObj.host}/`,
+            ...(rangeHeader ? { 'Range': rangeHeader } : {})
+          }
+        },
+        (proxyRes) => {
+          // Build response headers, filtering out undefined values
+          const headers: Record<string, string | number> = {
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Methods': 'GET, OPTIONS',
+            'Access-Control-Allow-Headers': '*',
+            'Access-Control-Expose-Headers': '*',
+            'Content-Type': proxyRes.headers['content-type'] || 'video/mp4',
+            'Accept-Ranges': 'bytes'
+          }
+          
+          // Only add Content-Length if present
+          if (proxyRes.headers['content-length']) {
+            headers['Content-Length'] = proxyRes.headers['content-length']
+          }
+          
+          // Forward content-range for seeking
+          if (proxyRes.headers['content-range']) {
+            headers['Content-Range'] = proxyRes.headers['content-range']
+          }
+
+          res.writeHead(proxyRes.statusCode || 200, headers)
+          proxyRes.pipe(res)
+        }
+      )
+
+      proxyReq.on('error', (err) => {
+        log.error(`[VOD Proxy] Request error: ${err.message}`)
+        if (!res.headersSent) {
+          res.writeHead(502)
+          res.end('Proxy error')
+        }
+      })
+
+      proxyReq.end()
+    } catch (err: any) {
+      log.error(`[VOD Proxy] Error: ${err.message}`)
+      if (!res.headersSent) {
+        res.writeHead(500)
+        res.end('Server error')
+      }
+    }
+  })
+
+  proxyServer.listen(proxyPort, '127.0.0.1', () => {
+    log.info(`[VOD Proxy] Server running on http://127.0.0.1:${proxyPort}`)
+  })
+
+  proxyServer.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE') {
+      proxyPort++
+      log.info(`[VOD Proxy] Port in use, trying ${proxyPort}`)
+      proxyServer.listen(proxyPort, '127.0.0.1')
+    }
+  })
+
+  // IPC handler to get proxy URL
+  ipcMain.handle('get-proxy-url', (_event, originalUrl: string) => {
+    return `http://127.0.0.1:${proxyPort}/${encodeURIComponent(originalUrl)}`
+  })
+
   // IPTV Proxy Handler with Retry Logic
   ipcMain.handle('iptv-request', async (_event, config) => {
-    const action = config.params?.action || 'auth'
+    const action = config.params?.action || 'stream'
+    const isStreamRequest = config.responseType === 'arraybuffer' || 
+                            config.url?.match(/\.(ts|m3u8|m4s)(\?|$)/i)
     let retries = 0
     const maxRetries = 1
 
     const executeRequest = async (): Promise<any> => {
       try {
+        // For stream requests, add appropriate headers
+        let streamHeaders: Record<string, string> = {}
+        if (isStreamRequest && config.url) {
+          try {
+            const urlObj = new URL(config.url)
+            streamHeaders = {
+              'Referer': `${urlObj.protocol}//${urlObj.host}/`,
+              'Accept': '*/*',
+              'Accept-Encoding': 'identity;q=1, *;q=0',
+              'Range': 'bytes=0-'
+            }
+            // Remove Origin for segment requests - some providers reject it
+          } catch (e) {}
+        }
+
         const response = await axios({
           ...config,
           httpAgent,
           httpsAgent,
-          timeout: 120000, // Increased to 120s for huge playlists
+          timeout: isStreamRequest ? 30000 : 120000,
+          responseType: config.responseType || 'json',
           decompress: true,
           maxContentLength: Infinity,
           maxBodyLength: Infinity,
@@ -215,9 +307,27 @@ app.whenReady().then(() => {
             'Accept-Language': 'en-US,en;q=0.9',
             Connection: 'keep-alive',
             'User-Agent': BROWSER_UA,
+            ...streamHeaders,
             ...config.headers
           }
         })
+
+        // For stream requests, log m3u8 manifests for debugging
+        if (isStreamRequest) {
+          if (config.url?.includes('.m3u8')) {
+            log.info(`[HLS Manifest] Loaded: ${config.url}`)
+            // Log first 500 chars of manifest to see segment URLs
+            if (typeof response.data === 'string') {
+              log.info(`[HLS Manifest Content] ${response.data.substring(0, 800)}`)
+            }
+            // Log Set-Cookie headers if present
+            const setCookie = response.headers['set-cookie']
+            if (setCookie) {
+              log.info(`[HLS Manifest] Set-Cookie: ${JSON.stringify(setCookie)}`)
+            }
+          }
+          return { data: response.data, status: response.status }
+        }
 
         const isArray = Array.isArray(response.data)
         const itemCount = isArray ? response.data.length : 'N/A'
@@ -238,22 +348,26 @@ app.whenReady().then(() => {
 
         if ((isSocketError || isTimeout) && retries < maxRetries) {
           retries++
-          log.warn(
-            `[IPC API Retry] ${action} failed (${error.code || error.message}). Retrying ${retries}/${maxRetries}...`
-          )
+          if (!isStreamRequest) {
+            log.warn(
+              `[IPC API Retry] ${action} failed (${error.code || error.message}). Retrying ${retries}/${maxRetries}...`
+            )
+          }
           // Small delay before retry
-          await new Promise((resolve) => setTimeout(resolve, 1000))
+          await new Promise((resolve) => setTimeout(resolve, 500))
           return executeRequest()
         }
 
-        if (error.code === 'ECONNABORTED' || error.message === 'aborted') {
-          log.error(
-            `[IPC API Timeout/Abort] ${action} failed: Request took too long or was cancelled.`
-          )
-        } else {
-          const status = error.response?.status
-          const message = error.response?.data?.message || error.message || 'Network request failed'
-          log.error(`[IPC API Error] ${action} failed (${status || 'no status'}):`, message)
+        if (!isStreamRequest) {
+          if (error.code === 'ECONNABORTED' || error.message === 'aborted') {
+            log.error(
+              `[IPC API Timeout/Abort] ${action} failed: Request took too long or was cancelled.`
+            )
+          } else {
+            const status = error.response?.status
+            const message = error.response?.data?.message || error.message || 'Network request failed'
+            log.error(`[IPC API Error] ${action} failed (${status || 'no status'}):`, message)
+          }
         }
 
         const status = error.response?.status
@@ -321,6 +435,74 @@ app.whenReady().then(() => {
       log.error('[Settings Load Error]', error.message)
       return null
     }
+  })
+
+  // External Player Support (mpv/ffplay for HLS streams)
+  let externalPlayer: ChildProcess | null = null
+
+  ipcMain.handle('play-external', async (_event, config: { url: string; title?: string }) => {
+    try {
+      // Kill any existing player
+      if (externalPlayer) {
+        externalPlayer.kill()
+        externalPlayer = null
+      }
+
+      const { url, title } = config
+      log.info(`[External Player] Starting playback: ${url}`)
+
+      // Try mpvnet first (Windows), then mpv, ffplay, vlc
+      const mpvnetPath = process.platform === 'win32' 
+        ? 'C:\\Users\\dande\\AppData\\Local\\Programs\\mpv.net\\mpvnet.exe'
+        : 'mpv'
+      
+      const players = [
+        { cmd: mpvnetPath, args: ['--force-window', '--keep-open=no', `--title=${title || 'Nova IPTV'}`, '--user-agent=' + BROWSER_UA, url] },
+        { cmd: 'mpv', args: ['--force-window', '--keep-open=no', `--title=${title || 'Nova IPTV'}`, '--user-agent=' + BROWSER_UA, url] },
+        { cmd: 'ffplay', args: ['-hide_banner', '-loglevel', 'warning', '-window_title', title || 'Nova IPTV', '-user_agent', BROWSER_UA, url] },
+        { cmd: 'vlc', args: ['--play-and-exit', `--meta-title=${title || 'Nova IPTV'}`, url] }
+      ]
+
+      for (const player of players) {
+        try {
+          // Run detached so GUI apps don't close when Electron's pipe closes
+          externalPlayer = spawn(player.cmd, player.args, {
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: false
+          })
+
+          // Unref so Node doesn't wait for the child process
+          externalPlayer.unref()
+
+          externalPlayer.on('error', (err) => {
+            log.warn(`[External Player] ${player.cmd} error:`, err.message)
+            externalPlayer = null
+          })
+
+          // If spawn didn't throw, player started successfully
+          log.info(`[External Player] Started ${player.cmd}`)
+          return { success: true, player: player.cmd }
+        } catch (e) {
+          // Player not found, try next
+          continue
+        }
+      }
+
+      throw new Error('No external player found. Install mpv, ffmpeg, or VLC.')
+    } catch (error: any) {
+      log.error('[External Player] Failed:', error.message)
+      return { success: false, error: error.message }
+    }
+  })
+
+  ipcMain.handle('stop-external', async () => {
+    if (externalPlayer) {
+      externalPlayer.kill()
+      externalPlayer = null
+      log.info('[External Player] Stopped')
+    }
+    return { success: true }
   })
 
   // IPC test

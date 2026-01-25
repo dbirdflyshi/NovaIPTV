@@ -1,7 +1,101 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, Maximize2, X } from 'lucide-react'
-import Hls from 'hls.js'
+import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, Maximize2, X, Loader2, Wifi, WifiOff, RefreshCw } from 'lucide-react'
+import Hls, { LoaderContext, LoaderConfiguration, LoaderCallbacks, HlsConfig, Loader } from 'hls.js'
+import mpegts from 'mpegts.js'
 import { useAppStore } from '../store/useAppStore'
+import { isElectron } from '../utils/platform'
+
+// Custom loader that proxies requests through main process to bypass CORS/header issues
+class IPCLoader implements Loader<LoaderContext> {
+  private context!: LoaderContext
+  private config!: LoaderConfiguration
+  private callbacks!: LoaderCallbacks<LoaderContext>
+  private stats: any
+
+  constructor(config: HlsConfig) {
+    this.stats = {
+      loading: { start: 0, first: 0, end: 0 },
+      parsing: { start: 0, end: 0 },
+      buffering: { start: 0, first: 0, end: 0 },
+      aborted: false,
+      loaded: 0,
+      total: 0,
+      retry: 0,
+      bwEstimate: 0,
+      chunkCount: 0
+    }
+  }
+
+  destroy(): void {}
+
+  abort(): void {
+    this.stats.aborted = true
+    if (this.callbacks.onAbort) {
+      this.callbacks.onAbort(this.stats, this.context, null)
+    }
+  }
+
+  load(context: LoaderContext, config: LoaderConfiguration, callbacks: LoaderCallbacks<LoaderContext>): void {
+    this.context = context
+    this.config = config
+    this.callbacks = callbacks
+    this.stats.loading.start = performance.now()
+
+    if (isElectron()) {
+      window.electron.ipcRenderer
+        .invoke('iptv-request', {
+          method: 'GET',
+          url: context.url,
+          responseType: context.responseType === 'arraybuffer' ? 'arraybuffer' : 'text'
+        })
+        .then((response: any) => {
+          this.stats.loading.first = this.stats.loading.end = performance.now()
+          this.stats.loaded = response.data?.byteLength || response.data?.length || 0
+          this.stats.total = this.stats.loaded
+
+          const loaderResponse = {
+            url: context.url,
+            data: response.data
+          }
+
+          callbacks.onSuccess(loaderResponse, this.stats, context, null)
+        })
+        .catch((error: Error) => {
+          console.error('[IPCLoader] Request failed:', context.url, error)
+          callbacks.onError({ code: 403, text: error.message }, context, null, this.stats)
+        })
+    } else {
+      const xhr = new XMLHttpRequest()
+      xhr.open('GET', context.url, true)
+      xhr.responseType = context.responseType as XMLHttpRequestResponseType
+      xhr.onload = () => {
+        this.stats.loading.first = this.stats.loading.end = performance.now()
+        this.stats.loaded = xhr.response?.byteLength || xhr.response?.length || 0
+        this.stats.total = this.stats.loaded
+
+        if (xhr.status >= 200 && xhr.status < 300) {
+          callbacks.onSuccess({ url: context.url, data: xhr.response }, this.stats, context, xhr)
+        } else {
+          callbacks.onError({ code: xhr.status, text: xhr.statusText }, context, xhr, this.stats)
+        }
+      }
+      xhr.onerror = () => {
+        callbacks.onError({ code: 0, text: 'Network error' }, context, xhr, this.stats)
+      }
+      xhr.send()
+    }
+  }
+}
+
+// Playback status types
+type PlaybackStatus = 
+  | 'connecting'
+  | 'trying-mpegts'
+  | 'trying-hls'
+  | 'trying-direct'
+  | 'playing'
+  | 'buffering'
+  | 'error'
 
 interface VODPlayerProps {
   url: string
@@ -15,6 +109,9 @@ const VODPlayer: React.FC<VODPlayerProps> = ({ url, title, autoPlay = true, onCl
   const containerRef = useRef<HTMLDivElement>(null)
   const {} = useAppStore()
   const [error, setError] = useState<string | null>(null)
+  const [playbackStatus, setPlaybackStatus] = useState<PlaybackStatus>('connecting')
+  const [statusMessage, setStatusMessage] = useState<string>('Loading...')
+  const [playbackMethod, setPlaybackMethod] = useState<'mpegts' | 'hls' | 'direct' | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [isMuted, setIsMuted] = useState(false)
   const [showControls, setShowControls] = useState(true)
@@ -25,6 +122,20 @@ const VODPlayer: React.FC<VODPlayerProps> = ({ url, title, autoPlay = true, onCl
   const [isDragging, setIsDragging] = useState(false)
   const wasPlayingBeforeDrag = useRef(false)
   const controlsTimeout = useRef<NodeJS.Timeout | null>(null)
+  const hlsRef = useRef<Hls | null>(null)
+  const mpegtsPlayerRef = useRef<mpegts.Player | null>(null)
+  const hlsFailCount = useRef(0)
+
+  // Get base URL without extension
+  const getBaseUrl = () => {
+    let baseUrl = url.split('?')[0]
+    baseUrl = baseUrl.replace(/\.(mp4|m3u8|ts|mkv|avi)$/i, '')
+    return baseUrl
+  }
+
+  // VOD extensions to try in order of preference
+  const VOD_EXTENSIONS = ['mp4', 'mkv', 'avi']
+  const currentExtIndex = useRef(0)
 
   const updateSeek = (clientX: number) => {
     if (!timelineRef.current || !videoRef.current || !duration) return
@@ -60,84 +171,281 @@ const VODPlayer: React.FC<VODPlayerProps> = ({ url, title, autoPlay = true, onCl
     }
   }, [isDragging, duration])
 
+  // Try direct video playback with multiple extensions (mp4, mkv, avi)
+  // Uses local proxy server to bypass CORS
+  const tryDirectPlayback = async (videoElement: HTMLVideoElement): Promise<boolean> => {
+    const baseUrl = getBaseUrl()
+    
+    for (const ext of VOD_EXTENSIONS) {
+      const directUrl = `${baseUrl}.${ext}`
+      setPlaybackStatus('trying-direct')
+      setStatusMessage(`Trying ${ext.toUpperCase()}...`)
+      console.log('[VODPlayer] Trying direct URL:', directUrl)
+
+      try {
+        // Use proxy server in Electron to bypass CORS
+        let proxyUrl = directUrl
+        if (isElectron()) {
+          proxyUrl = await window.electron.ipcRenderer.invoke('get-proxy-url', directUrl)
+          console.log('[VODPlayer] Using proxy URL:', proxyUrl)
+        }
+
+        videoElement.src = proxyUrl
+        
+        await new Promise<void>((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error('Timeout')), 10000)
+          
+          videoElement.onloadeddata = () => {
+            clearTimeout(timeout)
+            resolve()
+          }
+          
+          videoElement.onerror = (e) => {
+            clearTimeout(timeout)
+            console.error('[VODPlayer] Video element error:', e)
+            reject(new Error('Video load error'))
+          }
+        })
+
+        if (autoPlay) {
+          await videoElement.play()
+        }
+        
+        console.log(`[VODPlayer] Direct playback working with ${ext}!`)
+        setPlaybackMethod('direct')
+        setPlaybackStatus('playing')
+        setStatusMessage(`${ext.toUpperCase()} stream connected`)
+        setError(null)
+        return true
+      } catch (e) {
+        console.error(`[VODPlayer] Direct ${ext} playback failed:`, e)
+        videoElement.src = ''
+        // Continue to next extension
+      }
+    }
+    
+    return false
+  }
+
+  // Try mpegts.js for TS streams
+  const tryMpegtsPlayback = async (videoElement: HTMLVideoElement): Promise<boolean> => {
+    if (!mpegts.isSupported()) {
+      console.log('[VODPlayer] mpegts.js not supported')
+      return false
+    }
+
+    // Only try mpegts for TS streams
+    if (!url.includes('.ts') && !url.includes('/live/')) {
+      return false
+    }
+
+    setPlaybackStatus('trying-mpegts')
+    setStatusMessage('Trying TS stream...')
+    console.log('[VODPlayer] Trying mpegts.js:', url)
+
+    try {
+      const player = mpegts.createPlayer({
+        type: 'mpegts',
+        isLive: false,
+        url: url,
+        cors: true
+      }, {
+        enableWorker: true,
+        lazyLoadMaxDuration: 10 * 60,
+        seekType: 'range'
+      })
+      
+      mpegtsPlayerRef.current = player
+      player.attachMediaElement(videoElement)
+      player.load()
+      
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timeout')), 15000)
+        
+        player.on(mpegts.Events.ERROR, (type: string, detail: string) => {
+          clearTimeout(timeout)
+          reject(new Error(`${type}: ${detail}`))
+        })
+        
+        videoElement.onloadeddata = () => {
+          clearTimeout(timeout)
+          resolve()
+        }
+      })
+      
+      if (autoPlay) {
+        await player.play()
+      }
+      
+      console.log('[VODPlayer] mpegts.js playback working!')
+      setPlaybackMethod('mpegts')
+      setPlaybackStatus('playing')
+      setStatusMessage('TS stream connected')
+      setError(null)
+      return true
+    } catch (e) {
+      console.error('[VODPlayer] mpegts.js failed:', e)
+      if (mpegtsPlayerRef.current) {
+        mpegtsPlayerRef.current.destroy()
+        mpegtsPlayerRef.current = null
+      }
+      return false
+    }
+  }
+
+  // Try HLS.js
+  const tryHlsPlayback = (videoElement: HTMLVideoElement): Promise<boolean> => {
+    return new Promise((resolve) => {
+      if (!Hls.isSupported()) {
+        console.log('[VODPlayer] HLS.js not supported')
+        resolve(false)
+        return
+      }
+
+      const baseUrl = getBaseUrl()
+      const hlsUrl = `${baseUrl}.m3u8`
+      setPlaybackStatus('trying-hls')
+      setStatusMessage('Trying HLS stream...')
+      console.log('[VODPlayer] Trying HLS.js:', hlsUrl)
+
+      const hls = new Hls({
+        enableWorker: false,
+        maxBufferLength: 60,
+        maxMaxBufferLength: 600,
+        manifestLoadingTimeOut: 15000,
+        manifestLoadingMaxRetry: 3,
+        manifestLoadingRetryDelay: 1000,
+        fragLoadingTimeOut: 15000,
+        fragLoadingMaxRetry: 5,
+        fragLoadingRetryDelay: 1000,
+        levelLoadingTimeOut: 15000,
+        levelLoadingMaxRetry: 3,
+        levelLoadingRetryDelay: 1000,
+        loader: isElectron() ? IPCLoader : undefined,
+        xhrSetup: (xhr: XMLHttpRequest): void => {
+          xhr.withCredentials = false
+        }
+      })
+
+      hlsRef.current = hls
+      let resolved = false
+      const timeout = setTimeout(() => {
+        if (!resolved) {
+          resolved = true
+          hls.destroy()
+          hlsRef.current = null
+          resolve(false)
+        }
+      }, 25000)
+
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        const statusCode = data.response?.code || data.response?.status
+        console.error('[VODPlayer] HLS Error:', data.type, data.details, statusCode)
+        
+        if (statusCode === 403) {
+          hlsFailCount.current++
+        }
+        
+        if (data.fatal || hlsFailCount.current >= 3) {
+          if (!resolved) {
+            resolved = true
+            clearTimeout(timeout)
+            hls.destroy()
+            hlsRef.current = null
+            resolve(false)
+          }
+        }
+      })
+
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (autoPlay) {
+          videoElement.play().then(() => {
+            if (!resolved) {
+              resolved = true
+              clearTimeout(timeout)
+              setPlaybackMethod('hls')
+              setPlaybackStatus('playing')
+              setStatusMessage('HLS stream connected')
+              setError(null)
+              resolve(true)
+            }
+          }).catch(() => {
+            if (!resolved) {
+              resolved = true
+              clearTimeout(timeout)
+              setPlaybackMethod('hls')
+              setPlaybackStatus('playing')
+              setStatusMessage('HLS stream ready')
+              setError(null)
+              resolve(true)
+            }
+          })
+        } else {
+          if (!resolved) {
+            resolved = true
+            clearTimeout(timeout)
+            setPlaybackMethod('hls')
+            setPlaybackStatus('playing')
+            setStatusMessage('HLS stream ready')
+            setError(null)
+            resolve(true)
+          }
+        }
+      })
+
+      hls.loadSource(hlsUrl)
+      hls.attachMedia(videoElement)
+    })
+  }
+
+  // Main playback initialization
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
 
-    let hls: Hls | null = null
+    let cancelled = false
+    hlsFailCount.current = 0
+    setPlaybackStatus('connecting')
+    setStatusMessage('Loading video...')
     setError(null)
+    setPlaybackMethod(null)
 
-    const handleHlsError = (_event: any, data: any) => {
-      const statusCode = data.response?.code || data.response?.status
-      console.error('[VODPlayer] HLS Error:', {
-        type: data.type,
-        details: data.details,
-        fatal: data.fatal,
-        status: statusCode
-      })
+    const initPlayback = async () => {
+      // 1. Try direct playback first (mp4, mkv, avi)
+      if (!cancelled && await tryDirectPlayback(video)) {
+        return
+      }
 
-      if (data.fatal) {
-        switch (data.type) {
-          case Hls.ErrorTypes.NETWORK_ERROR:
-            if (statusCode === 403) {
-              setError('Access Denied (403).')
-              hls?.destroy()
-            } else {
-              console.log('[VODPlayer] Network error, recovering...')
-              hls?.startLoad()
-            }
-            break
-          case Hls.ErrorTypes.MEDIA_ERROR:
-            console.log('[VODPlayer] Media error, recovering...')
-            hls?.recoverMediaError()
-            break
-          default:
-            setError(`Playback failed: ${data.details}`)
-            hls?.destroy()
-            break
-        }
+      // 2. Try HLS.js (for providers that transcode to HLS)
+      if (!cancelled && await tryHlsPlayback(video)) {
+        return
+      }
+
+      // 3. Try mpegts.js only if URL explicitly contains .ts
+      if (!cancelled && url.includes('.ts') && await tryMpegtsPlayback(video)) {
+        return
+      }
+
+      // All methods failed
+      if (!cancelled) {
+        setPlaybackStatus('error')
+        setStatusMessage('Unable to play video')
+        setError('Video unavailable. Try a different movie or check your subscription.')
       }
     }
 
-    if (url.includes('.m3u8') || !url.includes('.')) {
-      if (Hls.isSupported()) {
-        // Robust VOD Configuration
-        hls = new Hls({
-          enableWorker: false, // Consistent with LivePlayer for Windows stability
-          maxBufferLength: 60,
-          maxMaxBufferLength: 600,
-          manifestLoadingTimeOut: 30000,
-          manifestLoadingMaxRetry: 10,
-          manifestLoadingRetryDelay: 2000,
-          fragLoadingTimeOut: 30000,
-          fragLoadingMaxRetry: 20,
-          fragLoadingRetryDelay: 1000,
-          fragLoadingMaxRetryTimeout: 64000,
-          levelLoadingTimeOut: 30000,
-          levelLoadingMaxRetry: 10,
-          levelLoadingRetryDelay: 2000,
-          xhrSetup: (xhr: XMLHttpRequest): void => {
-            xhr.withCredentials = false
-          }
-        })
-
-        hls.on(Hls.Events.ERROR, handleHlsError)
-        hls.loadSource(url)
-        hls.attachMedia(video)
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          if (autoPlay) video.play().catch(() => {})
-        })
-      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = url
-        if (autoPlay) video.play().catch(() => {})
-      }
-    } else {
-      video.src = url
-      if (autoPlay) video.play().catch(() => {})
-    }
+    initPlayback()
 
     return () => {
-      if (hls) hls.destroy()
+      cancelled = true
+      if (hlsRef.current) {
+        hlsRef.current.destroy()
+        hlsRef.current = null
+      }
+      if (mpegtsPlayerRef.current) {
+        mpegtsPlayerRef.current.destroy()
+        mpegtsPlayerRef.current = null
+      }
     }
   }, [url, autoPlay])
 
@@ -199,6 +507,65 @@ const VODPlayer: React.FC<VODPlayerProps> = ({ url, title, autoPlay = true, onCl
     if (videoRef.current) videoRef.current.currentTime += seconds
   }
 
+  const retryPlayback = () => {
+    setError(null)
+    setPlaybackStatus('connecting')
+    setStatusMessage('Retrying...')
+    const video = videoRef.current
+    if (video) video.src = ''
+    setTimeout(() => {
+      if (hlsRef.current) hlsRef.current.destroy()
+      if (mpegtsPlayerRef.current) mpegtsPlayerRef.current.destroy()
+      hlsRef.current = null
+      mpegtsPlayerRef.current = null
+      hlsFailCount.current = 0
+      setPlaybackMethod(null)
+    }, 100)
+  }
+
+  // Status indicator component
+  const StatusIndicator = () => {
+    if (playbackStatus === 'playing' && isPlaying) return null
+    
+    const getStatusIcon = () => {
+      switch (playbackStatus) {
+        case 'connecting':
+        case 'trying-mpegts':
+        case 'trying-hls':
+        case 'trying-direct':
+        case 'buffering':
+          return <Loader2 className="w-4 h-4 animate-spin" />
+        case 'error':
+          return <WifiOff className="w-4 h-4" />
+        case 'playing':
+          return <Wifi className="w-4 h-4" />
+        default:
+          return <Loader2 className="w-4 h-4 animate-spin" />
+      }
+    }
+
+    const getStatusColor = () => {
+      switch (playbackStatus) {
+        case 'error':
+          return 'bg-red-500/20 border-red-500/50 text-red-400'
+        case 'playing':
+          return 'bg-green-500/20 border-green-500/50 text-green-400'
+        default:
+          return 'bg-white/10 border-white/20 text-white/80'
+      }
+    }
+
+    return (
+      <div className={`absolute top-4 left-4 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full border backdrop-blur-xl text-[10px] font-medium ${getStatusColor()}`}>
+        {getStatusIcon()}
+        <span>{statusMessage}</span>
+        {playbackMethod && playbackStatus === 'playing' && (
+          <span className="text-white/40">({playbackMethod})</span>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div
       ref={containerRef}
@@ -211,12 +578,17 @@ const VODPlayer: React.FC<VODPlayerProps> = ({ url, title, autoPlay = true, onCl
         ref={videoRef}
         className="w-full h-full object-contain"
         playsInline
-        onPlay={() => setIsPlaying(true)}
+        onPlay={() => { setIsPlaying(true); setPlaybackStatus('playing') }}
         onPause={() => setIsPlaying(false)}
         onTimeUpdate={handleTimeUpdate}
         onLoadedMetadata={handleTimeUpdate}
+        onWaiting={() => { setPlaybackStatus('buffering'); setStatusMessage('Buffering...') }}
+        onPlaying={() => { setPlaybackStatus('playing'); setStatusMessage('Playing') }}
         onClick={togglePlay}
       />
+
+      {/* Status Indicator */}
+      <StatusIndicator />
 
       {/* UI Overlay */}
       <div
@@ -229,7 +601,10 @@ const VODPlayer: React.FC<VODPlayerProps> = ({ url, title, autoPlay = true, onCl
               {title || 'VOD Playback'}
             </h3>
             <div className="text-[10px] font-black text-zinc-400 uppercase tracking-widest mt-1">
-              High Definition Stream
+              {playbackMethod === 'direct' && 'Direct Stream'}
+              {playbackMethod === 'hls' && 'HLS Stream'}
+              {playbackMethod === 'mpegts' && 'TS Stream'}
+              {!playbackMethod && 'Loading...'}
             </div>
           </div>
           {onClose && (
@@ -320,20 +695,34 @@ const VODPlayer: React.FC<VODPlayerProps> = ({ url, title, autoPlay = true, onCl
         </div>
       </div>
 
+      {/* Error Overlay */}
       {error && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-md z-50">
-          <div className="text-white text-sm font-black uppercase mb-4 tracking-widest">
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/90 backdrop-blur-md z-50">
+          <WifiOff className="w-12 h-12 text-red-400 mb-4" />
+          <div className="text-white text-sm font-black uppercase mb-2 tracking-widest">
             Playback Error
           </div>
-          <p className="text-zinc-500 text-xs mb-8">{error}</p>
-          <button
-            onClick={() => window.location.reload()}
-            className="px-8 py-3 bg-theme text-white rounded-full text-xs font-black uppercase tracking-widest transition-all hover:scale-105 active:scale-95"
-          >
-            Retry
-          </button>
+          <p className="text-zinc-400 text-xs mb-6 text-center max-w-md px-4">{error}</p>
+          <div className="flex gap-3">
+            <button
+              onClick={retryPlayback}
+              className="px-6 py-3 bg-theme text-white rounded-full text-xs font-black uppercase tracking-widest transition-all hover:scale-105 active:scale-95 flex items-center gap-2"
+            >
+              <RefreshCw size={14} />
+              Retry
+            </button>
+            {onClose && (
+              <button
+                onClick={onClose}
+                className="px-6 py-3 bg-white/10 text-white rounded-full text-xs font-black uppercase tracking-widest transition-all hover:scale-105 active:scale-95"
+              >
+                Close
+              </button>
+            )}
+          </div>
         </div>
       )}
+
     </div>
   )
 }

@@ -271,18 +271,21 @@ export class XStreamClient {
   }
 
   // Helpers
+  // Movies use mp4/mkv extensions, not ts
   getStreamUrl(streamId: number): string {
-    const ext = this.streamFormat === 'm3u8' ? 'm3u8' : 'ts'
+    const ext = this.streamFormat === 'm3u8' ? 'm3u8' : 'mp4'
     return `${this.baseUrl}movie/${this.username}/${this.password}/${streamId}.${ext}`
   }
 
+  // Live streams use ts extension
   getLiveStreamUrl(streamId: number): string {
     const ext = this.streamFormat === 'm3u8' ? 'm3u8' : 'ts'
     return `${this.baseUrl}live/${this.username}/${this.password}/${streamId}.${ext}`
   }
 
+  // Series episodes use mp4/mkv extensions, not ts
   getSeriesStreamUrl(streamId: number): string {
-    const ext = this.streamFormat === 'm3u8' ? 'm3u8' : 'ts'
+    const ext = this.streamFormat === 'm3u8' ? 'm3u8' : 'mp4'
     return `${this.baseUrl}series/${this.username}/${this.password}/${streamId}.${ext}`
   }
 }
