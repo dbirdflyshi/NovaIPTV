@@ -1,3 +1,10 @@
+# Release v1.0.25 (Critical 403 Fixes)
+
+## Fixes & Improvements
+
+- **Aggressive Header Sanitization**: Implemented strict, case-insensitive removal of all browser fingerprinting headers (`Origin`, `Sec-Ch-Ua`, etc.) that were causing persistent 403 Forbidden errors on some Windows systems.
+- **Xtream Codes Compatibility**: Expanded stream detection to support numeric-only video IDs and additional formats (`.mkv`, `.avi`), ensuring consistent playback across all provider types.
+
 # Release v1.0.24 (HLS & VOD Stability)
 
 ## Fixes & Improvements
