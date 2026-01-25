@@ -1,3 +1,10 @@
+# Release v1.0.21 (Absolute Windows Stability)
+
+## Fixes & Improvements
+- **Complete CORS Bypass**: Implemented response header interception to force `Access-Control-Allow-Origin: *` on all stream fragments. This prevents Chromium/Windows from blocking segments due to CORS restrictions.
+- **Ultra-Aggressive Header Cleaning**: Stripped fingerprinting headers (`Sec-Ch-Ua`) and ensured a `Range` header is present on all fragment requests for maximum compatibility.
+- **Security Hardening**: Removed restrictive response headers (`CSP`, `X-Content-Type-Options`) that could interfere with fragment loading in the renderer.
+
 # Release v1.0.20 (Windows Stability & Version Fix)
 
 ## Fixes & Improvements

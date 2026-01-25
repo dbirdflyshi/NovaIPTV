@@ -89,12 +89,18 @@ function createWindow(): void {
         requestHeaders['Connection'] = 'keep-alive';
         requestHeaders['Accept'] = '*/*';
 
-        // Remove strictly controlled headers that might cause issues on Windows
+        // More aggressive cleaning for Windows/Chromium
+        requestHeaders['Range'] = 'bytes=0-';
+        
+        // Remove strictly controlled and fingerprinting headers
         delete requestHeaders['X-Requested-With'];
         delete requestHeaders['Sec-Fetch-Mode'];
         delete requestHeaders['Sec-Fetch-Site'];
         delete requestHeaders['Sec-Fetch-Dest'];
         delete requestHeaders['Sec-Fetch-User'];
+        delete requestHeaders['sec-ch-ua'];
+        delete requestHeaders['sec-ch-ua-mobile'];
+        delete requestHeaders['sec-ch-ua-platform'];
         
         return callback({ requestHeaders });
       }
@@ -103,6 +109,38 @@ function createWindow(): void {
       // Do ABSOLUTELY NOTHING here. Let the original headers set in Axios pass through.
       // This prevents stripping of any headers that providers might require for big API lists.
       callback({ requestHeaders });
+    }
+  );
+
+  // CORS Bypass: Force Access-Control-Allow-Origin: * for all stream segments
+  mainWindow.webContents.session.webRequest.onHeadersReceived(
+    { urls: ['*://*/*'] },
+    (details, callback) => {
+      const { responseHeaders } = details;
+      const url = new URL(details.url);
+      
+      const isStreamResponse = 
+        url.pathname.match(/\.(ts|m3u8|mp4|aac|m4s|m4a|m4v)$|segment|chunk/i) || 
+        url.pathname.includes('/hls/') ||
+        url.pathname.includes('/mpegts/') ||
+        url.pathname.includes('/live/') ||
+        url.pathname.includes('/movie/') ||
+        url.pathname.includes('/series/');
+
+      if (isStreamResponse && responseHeaders) {
+        // Enforce broad CORS headers
+        responseHeaders['Access-Control-Allow-Origin'] = ['*'];
+        responseHeaders['Access-Control-Allow-Methods'] = ['GET, OPTIONS'];
+        responseHeaders['Access-Control-Allow-Headers'] = ['*'];
+        responseHeaders['Access-Control-Expose-Headers'] = ['*'];
+        
+        // Remove restrictive security headers that might block the renderer
+        delete responseHeaders['Content-Security-Policy'];
+        delete responseHeaders['X-Content-Type-Options'];
+        delete responseHeaders['X-Frame-Options'];
+      }
+
+      callback({ responseHeaders });
     }
   );
 
