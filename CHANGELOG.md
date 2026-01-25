@@ -1,3 +1,11 @@
+# Release v1.0.23 (Synchronized Stream Proxying)
+
+## Fixes & Improvements
+- **Synchronized Header Filters**: Aligned outgoing and incoming network hooks for all stream routes (`/live/`, `/movie/`, `/series/`, `/hls/`, `/mpegts/`).
+- **Critical Origin Suppression**: Enforced `Origin` removal for all detected stream segments. This is a common requirement for IPTV CDNs that reject cross-origin requests with `403 Forbidden`.
+- **Enhanced Diagnostics**: Improved player error logging to capture specific HTTP response codes (e.g., 403, 500) for faster debugging.
+- **Header Cleaning**: Stripped additional browser metadata headers (`Sec-Fetch-*`, `X-Requested-With`) from media requests to prevent provider blocks.
+
 # Release v1.0.22 (Restoration & Final Stability)
 
 ## Fixes & Improvements

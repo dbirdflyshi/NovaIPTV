@@ -50,77 +50,74 @@ function createWindow(): void {
   mainWindow.webContents.session.webRequest.onBeforeSendHeaders(
     { urls: ['*://*/*'] },
     (details, callback) => {
-      const { requestHeaders } = details;
+      const { url: urlString, requestHeaders } = details;
+      if (!urlString.startsWith('http')) return callback({ requestHeaders });
       
-      // Ignore internal protocols (chrome, devtools, etc)
-      if (!details.url.startsWith('http')) {
-        return callback({ requestHeaders });
-      }
+      const url = new URL(urlString);
 
-      const url = new URL(details.url);
-
-      // 1. Handle YouTube/Google
-      if (
-        url.hostname.includes('youtube.com') ||
-        url.hostname.includes('google.com') ||
-        url.hostname.includes('googlevideo.com')
-      ) {
+      // 1. Handle API Auth Requests (Panel data)
+      if (url.pathname.endsWith('/player_api.php') || url.pathname.endsWith('/xmltv.php')) {
         requestHeaders['User-Agent'] = BROWSER_UA;
-        requestHeaders['Origin'] = 'https://www.youtube.com';
-        requestHeaders['Referer'] = 'https://www.youtube.com/';
         return callback({ requestHeaders });
       }
 
-      // 2. Handle HLS/TS Stream Requests (Player segments)
-      // Refined to avoid catching API calls while ensuring segments have correct headers
+      // 2. Comprehensive Stream Detection (HLS/TS/Segments)
       const isStreamRequest = 
         (url.pathname.match(/\.(ts|m3u8|mp4|aac|m4s|m4a|m4v)$|segment|chunk/i) || 
+         url.pathname.includes('/live/') || 
+         url.pathname.includes('/movie/') || 
+         url.pathname.includes('/series/') || 
+         url.pathname.includes('/hls/') || 
          url.pathname.includes('/mpegts/')) &&
-        !url.pathname.endsWith('.php'); // Explicitly avoid proxying user/pass API calls
+        !url.pathname.endsWith('.php');
 
       if (isStreamRequest) {
         requestHeaders['User-Agent'] = BROWSER_UA;
         
-        // Only set Referer if it's not a local file URL
-        if (!requestHeaders['Referer'] || requestHeaders['Referer'].includes('localhost')) {
-          const originUrl = `${url.protocol}//${url.host}`;
-          requestHeaders['Referer'] = originUrl + '/';
-        }
+        // Origin suppression is critical for bypassing Windows 403 blocks
+        delete requestHeaders['Origin'];
         
-        // Remove strictly controlled headers that might cause issues on Windows
+        // Use Referer targeting the provider host
+        const originUrl = `${url.protocol}//${url.host}`;
+        requestHeaders['Referer'] = originUrl + '/';
+        
+        // Clean "dirty" browser headers that can cause CDN blocks
         delete requestHeaders['X-Requested-With'];
         delete requestHeaders['Sec-Fetch-Mode'];
         delete requestHeaders['Sec-Fetch-Site'];
         delete requestHeaders['Sec-Fetch-Dest'];
         delete requestHeaders['Sec-Fetch-User'];
+        delete requestHeaders['sec-ch-ua'];
+        delete requestHeaders['sec-ch-ua-mobile'];
+        delete requestHeaders['sec-ch-ua-platform'];
         
         return callback({ requestHeaders });
       }
 
-      // 3. For EVERYTHING ELSE (including IPTV API calls via Axios proxy):
-      // Do ABSOLUTELY NOTHING here. Let the original headers set in Axios pass through.
-      // This prevents stripping of any headers that providers might require for big API lists.
       callback({ requestHeaders });
     }
   );
 
-  // CORS Bypass: Force Access-Control-Allow-Origin: * for all stream segments
   mainWindow.webContents.session.webRequest.onHeadersReceived(
     { urls: ['*://*/*'] },
     (details, callback) => {
-      const { responseHeaders } = details;
-      const url = new URL(details.url);
-      
-      const isStreamResponse = 
-        url.pathname.match(/\.(ts|m3u8|mp4|aac|m4s|m4a|m4v)$|segment|chunk/i) || 
-        url.pathname.includes('/hls/') ||
-        url.pathname.includes('/mpegts/') ||
-        url.pathname.includes('/live/') ||
-        url.pathname.includes('/movie/') ||
-        url.pathname.includes('/series/');
+      const { url: urlString, responseHeaders } = details;
+      if (!urlString.startsWith('http') || !responseHeaders) return callback({ responseHeaders });
 
-      if (isStreamResponse && responseHeaders) {
-        // Enforce broad CORS headers
+      const url = new URL(urlString);
+
+      // Apply same unified filter for response stabilization
+      const isStreamResponse = 
+        (url.pathname.match(/\.(ts|m3u8|mp4|aac|m4s|m4a|m4v)$|segment|chunk/i) || 
+         url.pathname.includes('/live/') || 
+         url.pathname.includes('/movie/') || 
+         url.pathname.includes('/series/') || 
+         url.pathname.includes('/hls/') || 
+         url.pathname.includes('/mpegts/')) &&
+        !url.pathname.endsWith('.php');
+
+      if (isStreamResponse) {
+        // Force CORS bypass for the renderer
         responseHeaders['Access-Control-Allow-Origin'] = ['*'];
         responseHeaders['Access-Control-Allow-Methods'] = ['GET, OPTIONS'];
         responseHeaders['Access-Control-Allow-Headers'] = ['*'];

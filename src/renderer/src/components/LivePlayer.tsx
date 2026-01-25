@@ -47,19 +47,32 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
         setIsRecovering(false);
 
         const handleHlsError = (_event: any, data: any) => {
-            console.error('[LivePlayer] HLS Error:', data.type, data.details, 'Fatal:', data.fatal, 'URL:', url);
+            const statusCode = data.response?.code || data.response?.status;
+            console.error('[LivePlayer] HLS Error:', {
+                type: data.type,
+                details: data.details,
+                fatal: data.fatal,
+                url,
+                status: statusCode
+            });
+
             if (data.fatal) {
                 switch (data.type) {
                     case Hls.ErrorTypes.NETWORK_ERROR:
-                        setIsRecovering(true);
-                        hls?.startLoad();
+                        if (statusCode === 403) {
+                            setError('Access Denied (403). The provider might be blocking this request.');
+                            hls?.destroy();
+                        } else {
+                            setIsRecovering(true);
+                            hls?.startLoad();
+                        }
                         break;
                     case Hls.ErrorTypes.MEDIA_ERROR:
                         setIsRecovering(true);
                         hls?.recoverMediaError();
                         break;
                     default:
-                        setError(`Playback failed: ${data.details} `);
+                        setError(`Playback failed: ${data.details} (${statusCode || 'Unknown Code'})`);
                         hls?.destroy();
                         break;
                 }
