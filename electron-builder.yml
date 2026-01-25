@@ -33,6 +33,18 @@ mac:
   notarize: false
 dmg:
   artifactName: ${name}-${version}.${ext}
+  background: build/dmg-background.png
+  iconSize: 120
+  window:
+    width: 600
+    height: 480
+  contents:
+    - x: 150
+      y: 240
+    - x: 450
+      y: 240
+      type: link
+      path: /Applications
 linux:
   target:
     - AppImage

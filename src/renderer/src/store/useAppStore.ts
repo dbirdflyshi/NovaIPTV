@@ -1,9 +1,36 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { persist, createJSONStorage } from 'zustand/middleware';
 import { Category, LiveStream, Movie, Series, SessionData } from '../types/iptv';
 import { XStreamClient } from '../api/XStreamClient';
 import { M3UClient } from '../api/M3UClient';
 import { isElectron } from '../utils/platform';
+
+// Custom storage engine for Zustand persistence using Electron's file system if available
+const persistentStorage = {
+  getItem: async (name: string): Promise<string | null> => {
+    if (isElectron()) {
+      // @ts-ignore: IPC call to load settings from file system
+      const data = await window.electron.ipcRenderer.invoke('iptv-load-settings');
+      if (data) return JSON.stringify(data);
+    }
+    return localStorage.getItem(name);
+  },
+  setItem: async (name: string, value: string): Promise<void> => {
+    if (isElectron()) {
+      try {
+        const parsed = JSON.parse(value);
+        // @ts-ignore: IPC call to save settings to file system
+        await window.electron.ipcRenderer.invoke('iptv-save-settings', parsed.state);
+      } catch (e) {
+        console.error('Failed to save settings via IPC', e);
+      }
+    }
+    localStorage.setItem(name, value);
+  },
+  removeItem: async (name: string): Promise<void> => {
+    localStorage.removeItem(name);
+  },
+};
 
 interface AppState {
   session: SessionData | null;
@@ -350,7 +377,8 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: 'iptv-storage',
-      partialize: (state) => ({
+      storage: createJSONStorage(() => persistentStorage),
+      partialize: (state: AppState) => ({
         session: state.session,
         accounts: state.accounts || [],
         themeColor: state.themeColor || '#dc2626',
@@ -363,7 +391,7 @@ export const useAppStore = create<AppState>()(
         leagueOrder: state.leagueOrder || [],
         uiScale: state.uiScale || 1,
         streamFormat: state.streamFormat || 'ts',
-      }),
+      }) as any,
     }
   )
 );

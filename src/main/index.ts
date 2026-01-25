@@ -203,6 +203,34 @@ app.whenReady().then(() => {
     }
   });
 
+  // Persistent Settings Handlers (survives app updates/reinstalls better than localStorage)
+  ipcMain.handle('iptv-save-settings', async (_event, data) => {
+    try {
+      const { writeFileSync, mkdirSync } = await import('fs');
+      const configDir = join(app.getPath('userData'), 'iptv_config');
+      mkdirSync(configDir, { recursive: true });
+      const filePath = join(configDir, 'settings.json');
+      writeFileSync(filePath, JSON.stringify(data));
+      return { success: true };
+    } catch (error: any) {
+      log.error('[Settings Save Error]', error.message);
+      return { success: false, error: error.message };
+    }
+  });
+
+  ipcMain.handle('iptv-load-settings', async () => {
+    try {
+      const { readFileSync, existsSync } = await import('fs');
+      const filePath = join(app.getPath('userData'), 'iptv_config', 'settings.json');
+      if (!existsSync(filePath)) return null;
+      const data = readFileSync(filePath, 'utf8');
+      return JSON.parse(data);
+    } catch (error: any) {
+      log.error('[Settings Load Error]', error.message);
+      return null;
+    }
+  });
+
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))
 
