@@ -1,3 +1,11 @@
+# Release v1.0.27 (Build Fix)
+
+## Fixes
+
+- **TypeScript Compatibility**: Fixed IPCLoader class interface implementation (public vs private properties).
+- **Type Safety**: Fixed toggleFavorite parameter order and GuideSidebar props.
+- **Build Pipeline**: Resolved all TypeScript errors that were causing CI/CD build failures.
+
 # Release v1.0.26 (VOD Proxy & Player Improvements)
 
 ## New Features

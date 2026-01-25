@@ -1,6 +1,6 @@
 {
   "name": "nova-iptv",
-  "version": "1.0.26",
+  "version": "1.0.27",
   "description": "Nova IPTV - High Performance IPTV Player",
   "main": "./out/main/index.js",
   "author": "Nova Team",

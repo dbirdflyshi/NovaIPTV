@@ -20,12 +20,12 @@ import { isElectron } from '../utils/platform'
 
 // Custom loader that proxies requests through main process to bypass CORS/header issues
 class IPCLoader implements Loader<LoaderContext> {
-  private context!: LoaderContext
-  private config!: LoaderConfiguration
-  private callbacks!: LoaderCallbacks<LoaderContext>
-  private stats: any
+  public context!: LoaderContext
+  public config!: LoaderConfiguration
+  public callbacks!: LoaderCallbacks<LoaderContext>
+  public stats: any
 
-  constructor(config: HlsConfig) {
+  constructor(_config: HlsConfig) {
     this.stats = {
       loading: { start: 0, first: 0, end: 0 },
       parsing: { start: 0, end: 0 },
@@ -48,9 +48,8 @@ class IPCLoader implements Loader<LoaderContext> {
     }
   }
 
-  load(context: LoaderContext, config: LoaderConfiguration, callbacks: LoaderCallbacks<LoaderContext>): void {
+  load(context: LoaderContext, _config: LoaderConfiguration, callbacks: LoaderCallbacks<LoaderContext>): void {
     this.context = context
-    this.config = config
     this.callbacks = callbacks
     this.stats.loading.start = performance.now()
 
@@ -283,7 +282,7 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
       }, 20000)
 
       hls.on(Hls.Events.ERROR, (_event, data) => {
-        const statusCode = data.response?.code || data.response?.status
+        const statusCode = data.response?.code || (data.response as any)?.status
         console.error('[LivePlayer] HLS Error:', data.type, data.details, statusCode)
         
         if (statusCode === 403) {
@@ -456,7 +455,7 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
   }
 
   const handleToggleFavorite = () => {
-    if (currentStreamId) toggleFavorite(currentStreamId, 'live')
+    if (currentStreamId) toggleFavorite('live', currentStreamId)
   }
 
   const retryPlayback = () => {
@@ -533,7 +532,7 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
       onMouseLeave={() => setShowControls(false)}
     >
       {/* Guide Sidebar */}
-      {isGuideOpen && <GuideSidebar />}
+      {isGuideOpen && <GuideSidebar isOpen={isGuideOpen} onClose={toggleGuide} />}
       
       {/* EPG Chart */}
       {isEPGOpen && <EPGChart />}
