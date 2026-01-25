@@ -1,3 +1,19 @@
+# Release v1.0.26 (VOD Proxy & Player Improvements)
+
+## New Features
+
+- **mpegts.js Integration**: Added mpegts.js for direct TS stream playback, prioritized for live TV to improve reliability and reduce latency.
+- **VOD Streaming Proxy**: Implemented local proxy server to bypass CORS restrictions for movie/series playback, enabling in-app VOD without external players.
+- **Playback Status Notifications**: Real-time status indicators showing connection state (Connecting, Buffering, Playing) with playback method display (mpegts/HLS/direct).
+
+## Improvements
+
+- **Player Fallback Chain**: LivePlayer now tries mpegts.js first, then falls back to HLS.js for maximum compatibility.
+- **Multi-Extension VOD Support**: VODPlayer tries multiple extensions (mp4, mkv, avi) in sequence for broader provider compatibility.
+- **Fixed VOD URL Extensions**: Corrected movie/series URLs to use proper extensions (mp4 instead of ts).
+- **Retry Mechanism**: Added retry button on playback errors for quick recovery.
+- **Method Indicator**: Shows which playback method is being used in the player UI.
+
 # Release v1.0.25 (Critical 403 Fixes)
 
 ## Fixes & Improvements
