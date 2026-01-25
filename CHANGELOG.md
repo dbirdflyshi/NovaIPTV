@@ -1,3 +1,12 @@
+# Release v1.0.24 (HLS & VOD Stability)
+
+## Fixes & Improvements
+
+- **Fragloaderror Resolution**: Adjusted HLS configuration to aggressively mitigate `fragloaderror` on Windows by increasing fragment loading retries and timeouts.
+- **VOD Stability**: Standardized the VOD player's HLS configuration to match the robust network settings of the Live TV player, ensuring consistent playback reliability.
+- **Enhanced Error Recovery**: Implemented advanced error recovery mechanisms for both Live and VOD players to automatically recover from transient network failures without user intervention.
+- **Network Interception**: Refined the main process network interception logic to correctly handle a wider range of stream segment formats and prevent 403 Forbidden errors.
+
 # Release v1.0.23 (Synchronized Stream Proxying)
 
 ## Fixes & Improvements
