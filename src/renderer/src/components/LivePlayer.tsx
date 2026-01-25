@@ -78,9 +78,13 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
                     manifestLoadingMaxRetry: 4,
                     manifestLoadingRetryDelay: 1000,
                     fragLoadingTimeOut: 30000,
-                    fragLoadingMaxRetry: 6,
-                    fragLoadingRetryDelay: 1000,
-                    xhrSetup: (xhr) => {
+                    fragLoadingMaxRetry: 8,
+                    fragLoadingRetryDelay: 2000,
+                    fragLoadingMaxRetryTimeout: 64000,
+                    levelLoadingTimeOut: 20000,
+                    levelLoadingMaxRetry: 4,
+                    levelLoadingRetryDelay: 1000,
+                    xhrSetup: (xhr: XMLHttpRequest): void => {
                         xhr.withCredentials = false;
                     }
                 });

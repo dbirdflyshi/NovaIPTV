@@ -81,7 +81,9 @@ function createWindow(): void {
         requestHeaders['User-Agent'] = BROWSER_UA;
         const originUrl = `${url.protocol}//${url.host}`;
         requestHeaders['Referer'] = originUrl + '/';
-        requestHeaders['Origin'] = originUrl;
+        
+        // Windows-specific: Origin can trigger strict CORS checks or Forbidden on some CDNs
+        delete requestHeaders['Origin'];
         
         // Critical for Windows stability with many providers
         requestHeaders['Connection'] = 'keep-alive';

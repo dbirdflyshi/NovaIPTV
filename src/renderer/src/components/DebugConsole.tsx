@@ -10,6 +10,7 @@ interface DebugConsoleProps {
 const DebugConsole: React.FC<DebugConsoleProps> = ({ isOpen, onClose }) => {
     const [logs, setLogs] = useState<string>('Initializing debugger...');
     const [isLoading, setIsLoading] = useState(false);
+    const [version, setVersion] = useState<string>('v1.0.x-debug');
     const scrollRef = useRef<HTMLDivElement>(null);
 
     const fetchLogs = async () => {
@@ -25,8 +26,19 @@ const DebugConsole: React.FC<DebugConsoleProps> = ({ isOpen, onClose }) => {
         }
     };
 
+    const fetchVersion = async () => {
+        try {
+            // @ts-ignore
+            const v = await window.electron.ipcRenderer.invoke('get-version');
+            setVersion(`v${v}-debug`);
+        } catch (e) {
+            console.error('Failed to fetch version', e);
+        }
+    };
+
     useEffect(() => {
         if (isOpen) {
+            fetchVersion();
             fetchLogs();
             const interval = setInterval(fetchLogs, 5000);
             return () => clearInterval(interval);
@@ -58,7 +70,7 @@ const DebugConsole: React.FC<DebugConsoleProps> = ({ isOpen, onClose }) => {
                         </div>
                         <div>
                             <h2 className="text-sm font-black uppercase tracking-widest text-white">Diagnostic Console</h2>
-                            <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-tighter italic">Nova IPTV v1.0.11-debug</p>
+                            <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-tighter italic">Nova IPTV {version}</p>
                         </div>
                     </div>
                     <div className="flex items-center gap-2">

@@ -1,3 +1,10 @@
+# Release v1.0.20 (Windows Stability & Version Fix)
+
+## Fixes & Improvements
+- **Windows Playback**: Further refined header interception for Windows, removing the `Origin` header on stream requests to bypass CDN restrictions and ensure `Referer` consistency.
+- **Robust HLS**: Increased HLS.js retry delays (2s) and max retries (8) to provide extreme resilience against fragment loading failures (`Fragloaderror`).
+- **Dynamic Versioning**: Fixed the Diagnostic Console version mismatch; it now dynamically displays the current app version.
+
 # Release v1.0.19 (Windows Playback Stability)
 
 ## Fixes & Improvements
