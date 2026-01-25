@@ -4,6 +4,8 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { autoUpdater } from 'electron-updater'
 import log from 'electron-log'
 import axios from 'axios'
+import http from 'http'
+import https from 'https'
 import icon from '../../resources/icon.png?asset'
 
 autoUpdater.logger = log
@@ -131,48 +133,73 @@ app.whenReady().then(() => {
     logger(`[Renderer] ${message}`);
   });
 
-  // IPTV Proxy Handler
+  // Custom Network Agents for better connection management
+  const httpAgent = new http.Agent({ keepAlive: true, timeout: 60000, freeSocketTimeout: 30000 });
+  const httpsAgent = new https.Agent({ keepAlive: true, timeout: 60000, freeSocketTimeout: 30000, rejectUnauthorized: false });
+
+  // IPTV Proxy Handler with Retry Logic
   ipcMain.handle('iptv-request', async (_event, config) => {
     const action = config.params?.action || 'auth';
-    try {
-      const response = await axios({
-        ...config,
-        timeout: 120000, // Increased to 120s for huge playlists
-        decompress: true,
-        maxContentLength: Infinity,
-        maxBodyLength: Infinity,
-        headers: {
-          'Accept': '*/*',
-          'Accept-Language': 'en-US,en;q=0.9',
-          'Connection': 'keep-alive',
-          'User-Agent': BROWSER_UA,
-          ...config.headers
+    let retries = 0;
+    const maxRetries = 1;
+
+    const executeRequest = async (): Promise<any> => {
+      try {
+        const response = await axios({
+          ...config,
+          httpAgent,
+          httpsAgent,
+          timeout: 120000, // Increased to 120s for huge playlists
+          decompress: true,
+          maxContentLength: Infinity,
+          maxBodyLength: Infinity,
+          headers: {
+            'Accept': '*/*',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Connection': 'keep-alive',
+            'User-Agent': BROWSER_UA,
+            ...config.headers
+          }
+        });
+        
+        const isArray = Array.isArray(response.data);
+        const itemCount = isArray ? response.data.length : 'N/A';
+        log.info(`[IPC API Success] ${action} | Status: ${response.status} | Count: ${itemCount}`);
+        
+        if (!isArray && action.startsWith('get_')) {
+            log.warn(`[IPC API Warning] ${action} did not return an array. Check credentials or account status.`);
         }
-      });
-      
-      const isArray = Array.isArray(response.data);
-      const itemCount = isArray ? response.data.length : 'N/A';
-      log.info(`[IPC API Success] ${action} | Status: ${response.status} | Count: ${itemCount}`);
-      
-      if (!isArray && action.startsWith('get_')) {
-          log.warn(`[IPC API Warning] ${action} did not return an array. Check credentials or account status.`);
-      }
-      
-      return { data: response.data, status: response.status };
-    } catch (error: any) {
-      if (error.code === 'ECONNABORTED' || error.message === 'aborted') {
-        log.error(`[IPC API Timeout/Abort] ${action} failed: Request took too long or was cancelled.`);
-      } else {
+        
+        return { data: response.data, status: response.status };
+      } catch (error: any) {
+        // Handle Socket Hang Up and common transient errors with a single retry
+        const isSocketError = error.code === 'ECONNRESET' || error.message?.includes('socket hang up');
+        const isTimeout = error.code === 'ECONNABORTED' || error.message?.includes('timeout');
+        
+        if ((isSocketError || isTimeout) && retries < maxRetries) {
+          retries++;
+          log.warn(`[IPC API Retry] ${action} failed (${error.code || error.message}). Retrying ${retries}/${maxRetries}...`);
+          // Small delay before retry
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          return executeRequest();
+        }
+
+        if (error.code === 'ECONNABORTED' || error.message === 'aborted') {
+          log.error(`[IPC API Timeout/Abort] ${action} failed: Request took too long or was cancelled.`);
+        } else {
+          const status = error.response?.status;
+          const message = error.response?.data?.message || error.message || 'Network request failed';
+          log.error(`[IPC API Error] ${action} failed (${status || 'no status'}):`, message);
+        }
+        
         const status = error.response?.status;
-        const message = error.response?.data?.message || error.message || 'Network request failed';
-        log.error(`[IPC API Error] ${action} failed (${status || 'no status'}):`, message);
+        const message = error.response?.data?.message || error.message;
+        const finalMessage = status ? `[Status ${status}] ${message}` : message;
+        throw new Error(finalMessage);
       }
-      
-      const status = error.response?.status;
-      const message = error.response?.data?.message || error.message;
-      const finalMessage = status ? `[Status ${status}] ${message}` : message;
-      throw new Error(finalMessage);
-    }
+    };
+
+    return executeRequest();
   });
 
   // Disk Cache Handlers
