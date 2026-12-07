@@ -1,6 +1,14 @@
 import { Category, LiveStream, Movie, Series, SessionData } from '../types/iptv'
 import { request as platformRequest } from '../utils/platform'
 import { mapIptvError } from '../utils/errorMapper'
+import {
+  asCatalogArray,
+  inCategory,
+  narrowToCategory,
+  normalizeCategory,
+  normalizeMovie,
+  normalizeSeries
+} from '../utils/catalog'
 
 export class XStreamClient {
   private baseUrl: string
@@ -8,6 +16,9 @@ export class XStreamClient {
   private password: string
   private streamFormat: 'ts' | 'm3u8'
   private connectionName: string
+  private allLive: LiveStream[] | null = null
+  private allVod: Movie[] | null = null
+  private allSeries: Series[] | null = null
 
   constructor(session: SessionData, streamFormat: 'ts' | 'm3u8' = 'ts') {
     this.connectionName = session.connectionName
@@ -80,22 +91,75 @@ export class XStreamClient {
     }
   }
 
+  private categoryParams(categoryId?: string): Record<string, string> {
+    if (categoryId === undefined || categoryId === null || categoryId === '') return {}
+    return { category_id: String(categoryId) }
+  }
+
   // Live TV
   async getLiveCategories(): Promise<Category[]> {
-    return this.request('get_live_categories')
+    const data = await this.request('get_live_categories')
+    return asCatalogArray(data).map(normalizeCategory).filter((category) => category.category_id !== '')
+  }
+
+  private normalizeLive(stream: any): LiveStream {
+    const categoryIds = Array.isArray(stream?.category_ids) ? stream.category_ids.map(String) : []
+    return {
+      ...stream,
+      stream_id: Number(stream?.stream_id ?? 0),
+      name: stream?.name || 'Untitled',
+      category_id:
+        stream?.category_id != null && stream.category_id !== ''
+          ? String(stream.category_id)
+          : categoryIds[0] || '',
+      category_ids: categoryIds
+    }
   }
 
   async getLiveStreams(categoryId?: string): Promise<LiveStream[]> {
-    return this.request('get_live_streams', categoryId ? { category_id: categoryId } : {})
+    if (!categoryId) {
+      const all = asCatalogArray(await this.request('get_live_streams')).map((stream) =>
+        this.normalizeLive(stream)
+      )
+      this.allLive = all
+      return all
+    }
+
+    const streams = asCatalogArray(
+      await this.request('get_live_streams', this.categoryParams(categoryId))
+    ).map((stream) => this.normalizeLive(stream))
+    if (streams.length > 0) return narrowToCategory(streams, categoryId)
+
+    if (!this.allLive) {
+      this.allLive = asCatalogArray(await this.request('get_live_streams')).map((stream) =>
+        this.normalizeLive(stream)
+      )
+    }
+    return this.allLive.filter((stream) => inCategory(stream, categoryId))
   }
 
   // VOD (Movies)
   async getVodCategories(): Promise<Category[]> {
-    return this.request('get_vod_categories')
+    const data = await this.request('get_vod_categories')
+    return asCatalogArray(data).map(normalizeCategory).filter((category) => category.category_id !== '')
   }
 
   async getVodStreams(categoryId?: string): Promise<Movie[]> {
-    return this.request('get_vod_streams', categoryId ? { category_id: categoryId } : {})
+    if (!categoryId) {
+      const all = asCatalogArray(await this.request('get_vod_streams')).map(normalizeMovie)
+      this.allVod = all
+      return all
+    }
+
+    const filtered = asCatalogArray(
+      await this.request('get_vod_streams', this.categoryParams(categoryId))
+    ).map(normalizeMovie)
+    if (filtered.length > 0) return narrowToCategory(filtered, categoryId)
+
+    if (!this.allVod) {
+      this.allVod = asCatalogArray(await this.request('get_vod_streams')).map(normalizeMovie)
+    }
+    return this.allVod.filter((movie) => inCategory(movie, categoryId))
   }
 
   async getMovieInfo(streamId: number): Promise<any> {
@@ -104,11 +168,26 @@ export class XStreamClient {
 
   // Series (TV Shows)
   async getSeriesCategories(): Promise<Category[]> {
-    return this.request('get_series_categories')
+    const data = await this.request('get_series_categories')
+    return asCatalogArray(data).map(normalizeCategory).filter((category) => category.category_id !== '')
   }
 
   async getSeries(categoryId?: string): Promise<Series[]> {
-    return this.request('get_series', categoryId ? { category_id: categoryId } : {})
+    if (!categoryId) {
+      const all = asCatalogArray(await this.request('get_series')).map(normalizeSeries)
+      this.allSeries = all
+      return all
+    }
+
+    const filtered = asCatalogArray(
+      await this.request('get_series', this.categoryParams(categoryId))
+    ).map(normalizeSeries)
+    if (filtered.length > 0) return narrowToCategory(filtered, categoryId)
+
+    if (!this.allSeries) {
+      this.allSeries = asCatalogArray(await this.request('get_series')).map(normalizeSeries)
+    }
+    return this.allSeries.filter((show) => inCategory(show, categoryId))
   }
 
   async getSeriesInfo(seriesId: number): Promise<any> {

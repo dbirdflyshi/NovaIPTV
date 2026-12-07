@@ -3,11 +3,13 @@ import MovieRail from '../components/MovieRail'
 import MovieGrid from '../components/MovieGrid'
 import { useAppStore } from '../store/useAppStore'
 import { filterByLatin } from '../utils/stringUtils'
+import { sessionIdentity } from '../utils/catalog'
 import { Filter, Loader2 } from 'lucide-react'
 import { Category, Series } from '../types/iptv'
 
 const SeriesPage: React.FC = () => {
   const { client, recentlyWatched, searchQuery, setDetailsItem, latinOnly } = useAppStore()
+  const accountId = useAppStore((state) => sessionIdentity(state.session))
   const [categories, setCategories] = useState<Category[]>([])
   const [series, setSeries] = useState<Series[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -23,39 +25,62 @@ const SeriesPage: React.FC = () => {
   }
 
   useEffect(() => {
+    setCategories([])
+    setSeries([])
+    setSelectedCategory(null)
+  }, [accountId])
+
+  useEffect(() => {
+    let cancelled = false
     const fetchCategories = async () => {
       if (!client) return
       setIsLoading(true)
       try {
         const cats = await client.getSeriesCategories()
-        setCategories(cats)
-        if (cats.length > 0 && !selectedCategory) {
-          const firstCat = cats[0].category_id
-          setSelectedCategory(firstCat)
-        }
+        if (cancelled) return
+        const list = Array.isArray(cats) ? cats : []
+        setCategories(list)
+        setSelectedCategory((current) => {
+          if (current && list.some((category) => String(category.category_id) === current)) {
+            return current
+          }
+          return list.length > 0 ? String(list[0].category_id) : null
+        })
       } catch (error) {
         console.error('Failed to fetch series categories', error)
+        if (!cancelled) setCategories([])
       } finally {
-        setIsLoading(false)
+        if (!cancelled) setIsLoading(false)
       }
     }
     fetchCategories()
-  }, [client])
+    return () => {
+      cancelled = true
+    }
+  }, [client, accountId])
 
   useEffect(() => {
+    let cancelled = false
     const fetchSeries = async () => {
-      if (!client || !selectedCategory) return
+      if (!client || !selectedCategory) {
+        setSeries([])
+        return
+      }
       setIsCategoryLoading(true)
       try {
         const streams = await client.getSeries(selectedCategory)
-        setSeries(streams)
+        if (!cancelled) setSeries(Array.isArray(streams) ? streams : [])
       } catch (error) {
         console.error('Failed to fetch series', error)
+        if (!cancelled) setSeries([])
       } finally {
-        setIsCategoryLoading(false)
+        if (!cancelled) setIsCategoryLoading(false)
       }
     }
     fetchSeries()
+    return () => {
+      cancelled = true
+    }
   }, [client, selectedCategory])
 
   const filteredSeries = useMemo(() => {
@@ -79,8 +104,8 @@ const SeriesPage: React.FC = () => {
             >
               {filteredCategoriesList.map((cat) => (
                 <option
-                  key={cat.category_id}
-                  value={cat.category_id}
+                  key={String(cat.category_id)}
+                  value={String(cat.category_id)}
                   className="bg-bg-secondary text-white"
                 >
                   {cat.category_name}

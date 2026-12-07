@@ -169,59 +169,64 @@ const VODPlayer: React.FC<VODPlayerProps> = ({ url, title, autoPlay = true, onCl
     }
   }, [isDragging, duration])
 
-  // Try direct video playback with multiple extensions (mp4, mkv, avi)
-  // Uses local proxy server to bypass CORS
+  const playDirectUrl = async (videoElement: HTMLVideoElement, directUrl: string): Promise<boolean> => {
+    setPlaybackStatus('trying-direct')
+    setStatusMessage('Loading video...')
+    console.log('[VODPlayer] Trying direct URL:', directUrl)
+
+    try {
+      let proxyUrl = directUrl
+      if (isElectron()) {
+        proxyUrl = await window.electron.ipcRenderer.invoke('get-proxy-url', directUrl)
+        console.log('[VODPlayer] Using proxy URL:', proxyUrl)
+      }
+
+      videoElement.src = proxyUrl
+
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timeout')), 10000)
+
+        videoElement.onloadeddata = () => {
+          clearTimeout(timeout)
+          resolve()
+        }
+
+        videoElement.onerror = (e) => {
+          clearTimeout(timeout)
+          console.error('[VODPlayer] Video element error:', e)
+          reject(new Error('Video load error'))
+        }
+      })
+
+      if (autoPlay) {
+        await videoElement.play()
+      }
+
+      console.log('[VODPlayer] Direct playback working:', directUrl)
+      setPlaybackMethod('direct')
+      setPlaybackStatus('playing')
+      setStatusMessage('Video connected')
+      setError(null)
+      return true
+    } catch (e) {
+      console.error('[VODPlayer] Direct playback failed:', directUrl, e)
+      videoElement.src = ''
+      return false
+    }
+  }
+
+  // Try the provider URL exactly, then common VOD extensions.
   const tryDirectPlayback = async (videoElement: HTMLVideoElement): Promise<boolean> => {
+    if (await playDirectUrl(videoElement, url)) return true
+
     const baseUrl = getBaseUrl()
-    
     for (const ext of VOD_EXTENSIONS) {
       const directUrl = `${baseUrl}.${ext}`
-      setPlaybackStatus('trying-direct')
+      if (directUrl === url.split('?')[0]) continue
       setStatusMessage(`Trying ${ext.toUpperCase()}...`)
-      console.log('[VODPlayer] Trying direct URL:', directUrl)
-
-      try {
-        // Use proxy server in Electron to bypass CORS
-        let proxyUrl = directUrl
-        if (isElectron()) {
-          proxyUrl = await window.electron.ipcRenderer.invoke('get-proxy-url', directUrl)
-          console.log('[VODPlayer] Using proxy URL:', proxyUrl)
-        }
-
-        videoElement.src = proxyUrl
-        
-        await new Promise<void>((resolve, reject) => {
-          const timeout = setTimeout(() => reject(new Error('Timeout')), 10000)
-          
-          videoElement.onloadeddata = () => {
-            clearTimeout(timeout)
-            resolve()
-          }
-          
-          videoElement.onerror = (e) => {
-            clearTimeout(timeout)
-            console.error('[VODPlayer] Video element error:', e)
-            reject(new Error('Video load error'))
-          }
-        })
-
-        if (autoPlay) {
-          await videoElement.play()
-        }
-        
-        console.log(`[VODPlayer] Direct playback working with ${ext}!`)
-        setPlaybackMethod('direct')
-        setPlaybackStatus('playing')
-        setStatusMessage(`${ext.toUpperCase()} stream connected`)
-        setError(null)
-        return true
-      } catch (e) {
-        console.error(`[VODPlayer] Direct ${ext} playback failed:`, e)
-        videoElement.src = ''
-        // Continue to next extension
-      }
+      if (await playDirectUrl(videoElement, directUrl)) return true
     }
-    
+
     return false
   }
 
@@ -567,14 +572,14 @@ const VODPlayer: React.FC<VODPlayerProps> = ({ url, title, autoPlay = true, onCl
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full bg-black flex items-center justify-center overflow-hidden group"
+      className="player-fill relative flex h-full w-full items-center justify-center overflow-hidden bg-black group"
       onMouseMove={handleMouseMove}
       onMouseLeave={() => setShowControls(false)}
       style={{ cursor: showControls || isDragging ? 'default' : 'none' }}
     >
       <video
         ref={videoRef}
-        className="w-full h-full object-contain"
+        className="absolute inset-0 h-full w-full bg-black object-contain"
         playsInline
         onPlay={() => { setIsPlaying(true); setPlaybackStatus('playing') }}
         onPause={() => setIsPlaying(false)}

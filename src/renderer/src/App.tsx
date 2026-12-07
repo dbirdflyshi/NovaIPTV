@@ -14,6 +14,7 @@ import Recent from './pages/Recent'
 import { XStreamClient } from './api/XStreamClient'
 import { M3UClient } from './api/M3UClient'
 import { mapIptvError } from './utils/errorMapper'
+import { sessionIdentity } from './utils/catalog'
 import DebugConsole from './components/DebugConsole'
 import { initRendererLogger } from './utils/logger'
 
@@ -332,7 +333,8 @@ const App = (): React.JSX.Element => {
   const session = useAppStore((state) => state.session)
   const isAddingAccount = useAppStore((state) => state.isAddingAccount)
   const rehydrateClient = useAppStore((state) => state.rehydrateClient)
-  const [isSynced, setIsSynced] = React.useState(false)
+  const sessionKey = sessionIdentity(session)
+  const [syncedFor, setSyncedFor] = React.useState<string | null>(null)
   const [isDebugOpen, setIsDebugOpen] = React.useState(false)
 
   const themeColor = useAppStore((state) => state.themeColor)
@@ -365,8 +367,8 @@ const App = (): React.JSX.Element => {
     return <Login />
   }
 
-  if (!isSynced) {
-    return <LoadingScreen onComplete={() => setIsSynced(true)} />
+  if (syncedFor !== sessionKey) {
+    return <LoadingScreen key={sessionKey} onComplete={() => setSyncedFor(sessionKey)} />
   }
 
   return (

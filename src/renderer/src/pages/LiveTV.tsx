@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { useAppStore } from '../store/useAppStore'
 import { filterByLatin } from '../utils/stringUtils'
+import { sessionIdentity } from '../utils/catalog'
 import { Category, LiveStream } from '../types/iptv'
 import { Play, Plus, Trash2, FolderPlus, ChevronRight, Grid, List, Loader2, X } from 'lucide-react'
 import { ChannelCard } from '../components/ChannelCard'
@@ -18,6 +19,7 @@ const LiveTV: React.FC = () => {
     allLiveStreams,
     latinOnly
   } = useAppStore()
+  const accountId = useAppStore((state) => sessionIdentity(state.session))
 
   const [categories, setCategories] = useState<Category[]>([])
   const [channels, setChannels] = useState<LiveStream[]>([])
@@ -90,26 +92,42 @@ const LiveTV: React.FC = () => {
   }
 
   useEffect(() => {
+    setCategories([])
+    setChannels([])
+    setSelectedCategory(null)
+  }, [accountId])
+
+  useEffect(() => {
+    let cancelled = false
     const fetchData = async () => {
       if (!client) return
       setIsLoading(true)
       try {
         const cats = await client.getLiveCategories()
-        setCategories(cats)
-        if (cats.length > 0 && !selectedCategory) {
-          const firstCat = String(cats[0].category_id)
-          setSelectedCategory(firstCat)
-        }
+        if (cancelled) return
+        const list = Array.isArray(cats) ? cats : []
+        setCategories(list)
+        setSelectedCategory((current) => {
+          if (current?.startsWith('custom_')) return current
+          if (current && list.some((category) => String(category.category_id) === current)) {
+            return current
+          }
+          return list.length > 0 ? String(list[0].category_id) : null
+        })
       } catch (error) {
         console.error('Failed to fetch live data', error)
       } finally {
-        setIsLoading(false)
+        if (!cancelled) setIsLoading(false)
       }
     }
     fetchData()
-  }, [client])
+    return () => {
+      cancelled = true
+    }
+  }, [client, accountId])
 
   useEffect(() => {
+    let cancelled = false
     const fetchChannels = async () => {
       if (!client || !selectedCategory || selectedCategory.startsWith('custom_')) {
         setChannels([])
@@ -118,11 +136,13 @@ const LiveTV: React.FC = () => {
       setIsCategoryLoading(true)
       try {
         const streams = await client.getLiveStreams(selectedCategory)
-        setChannels(streams)
+        if (cancelled) return
+        const list = Array.isArray(streams) ? streams : []
+        setChannels(list)
 
-        if (viewMode === 'list' && streams.length > 0) {
+        if (viewMode === 'list' && list.length > 0) {
           const prefetchEPG = async () => {
-            const topStreams = streams.slice(0, 10)
+            const topStreams = list.slice(0, 10)
 
             for (const chan of topStreams) {
               try {
@@ -138,11 +158,15 @@ const LiveTV: React.FC = () => {
         }
       } catch (error) {
         console.error('Failed to fetch streams', error)
+        if (!cancelled) setChannels([])
       } finally {
-        setIsCategoryLoading(false)
+        if (!cancelled) setIsCategoryLoading(false)
       }
     }
     fetchChannels()
+    return () => {
+      cancelled = true
+    }
   }, [client, selectedCategory, viewMode])
 
   return (

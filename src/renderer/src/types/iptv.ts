@@ -13,6 +13,7 @@ export interface LiveStream {
   epg_channel_id: string
   added: string
   category_id: string
+  category_ids?: string[]
   custom_sid: string
   tv_archive: number
   direct_source: string
@@ -29,6 +30,7 @@ export interface Movie {
   rating_5based: number
   added: string
   category_id: string
+  category_ids?: string[]
   container_extension: string
   custom_sid: string
   direct_source: string
@@ -51,6 +53,7 @@ export interface Series {
   youtube_trailer: string
   episode_run_time: string
   category_id: string
+  category_ids?: string[]
 }
 
 export interface SessionData {

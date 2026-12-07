@@ -1,26 +1,29 @@
-import { Category, LiveStream, Movie, Series } from '../types/iptv'
+import type { Category, LiveStream, Movie, Series } from '../types/iptv'
 import { request as platformRequest } from '../utils/platform'
 import { mapIptvError } from '../utils/errorMapper'
+import { parseM3U, type ParsedM3U } from './m3uCatalog'
 
 export class M3UClient {
   private m3uUrl: string
+  private catalog: ParsedM3U | null = null
+  private loadPromise: Promise<void> | null = null
 
   constructor(m3uUrl: string) {
     this.m3uUrl = m3uUrl
   }
 
-  private streams: { live: LiveStream[]; vod: Movie[]; series: Series[] } = {
-    live: [],
-    vod: [],
-    series: []
-  }
-  private categories: { live: Category[]; vod: Category[]; series: Category[] } = {
-    live: [],
-    vod: [],
-    series: []
+  private ensureLoaded(): Promise<void> {
+    if (this.catalog) return Promise.resolve()
+    if (!this.loadPromise) {
+      this.loadPromise = this.parse().catch((error) => {
+        this.loadPromise = null
+        throw error
+      })
+    }
+    return this.loadPromise
   }
 
-  private async parse() {
+  private async parse(): Promise<void> {
     try {
       if (!this.m3uUrl.startsWith('http')) {
         throw new Error('Invalid URL: M3U Link must start with http:// or https://')
@@ -34,111 +37,73 @@ export class M3UClient {
         throw new Error(`Expected text content from M3U but received ${typeof content}`)
       }
 
-      if (!content.includes('#EXTM3U')) {
-        throw new Error('Invalid M3U format: Missing #EXTM3U header')
-      }
-
-      const lines = content.split('\n')
-      const headerLine = lines[0]?.trim() || ''
-
-      if (headerLine.startsWith('#EXTM3U')) {
-        const epgMatch = headerLine.match(/url-tvg="([^"]+)"/)
-        if (epgMatch) {
-          console.log('[M3UClient] EPG URL (from header):', epgMatch[1])
-        }
-      }
-
-      let currentItem: any = null
-
-      const live: LiveStream[] = []
-      const groups = new Set<string>()
-
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i].trim()
-        if (line.startsWith('#EXTINF:')) {
-          const name = line.split(',').pop() || 'Unknown'
-          const groupMatch = line.match(/group-title="([^"]+)"/)
-          const iconMatch = line.match(/tvg-logo="([^"]+)"/)
-          const idMatch = line.match(/tvg-id="([^"]+)"/)
-
-          const group = groupMatch ? groupMatch[1] : 'Uncategorized'
-          groups.add(group)
-
-          currentItem = {
-            num: live.length + 1,
-            name: name.trim(),
-            stream_type: 'live',
-            stream_id: live.length + 1, // Synthetic ID
-            stream_icon: iconMatch ? iconMatch[1] : '',
-            epg_channel_id: idMatch ? idMatch[1] : '',
-            category_id: group,
-            added: '',
-            custom_sid: '',
-            tv_archive: 0,
-            direct_source: '',
-            tv_archive_duration: 0
-          }
-        } else if (line.startsWith('http') && currentItem) {
-          currentItem.direct_source = line
-          live.push(currentItem)
-          currentItem = null
-        }
-      }
-
-      if (live.length === 0) {
+      this.catalog = parseM3U(content)
+      const total = this.catalog.live.length + this.catalog.vod.length + this.catalog.series.length
+      if (total === 0) {
         throw new Error('No valid streams found in M3U file')
       }
-
-      this.streams.live = live
-      this.categories.live = Array.from(groups).map((g) => ({
-        category_id: g,
-        category_name: g,
-        parent_id: 0
-      }))
     } catch (error: any) {
+      this.catalog = null
       throw new Error(mapIptvError(error))
     }
   }
 
   async authenticate(): Promise<void> {
-    await this.parse()
+    await this.ensureLoaded()
   }
 
   async getLiveCategories(): Promise<Category[]> {
-    return this.categories.live
+    await this.ensureLoaded()
+    return this.catalog?.categories.live || []
   }
 
   async getLiveStreams(categoryId?: string): Promise<LiveStream[]> {
-    if (categoryId) {
-      return this.streams.live.filter((s) => s.category_id === categoryId)
-    }
-    return this.streams.live
+    await this.ensureLoaded()
+    const live = this.catalog?.live || []
+    if (categoryId) return live.filter((stream) => stream.category_id === categoryId)
+    return live
   }
 
   async getVodCategories(): Promise<Category[]> {
-    return []
+    await this.ensureLoaded()
+    return this.catalog?.categories.vod || []
   }
-  async getVodStreams(): Promise<Movie[]> {
-    return []
+
+  async getVodStreams(categoryId?: string): Promise<Movie[]> {
+    await this.ensureLoaded()
+    const vod = this.catalog?.vod || []
+    if (categoryId) return vod.filter((movie) => movie.category_id === categoryId)
+    return vod
   }
+
   async getSeriesCategories(): Promise<Category[]> {
-    return []
+    await this.ensureLoaded()
+    return this.catalog?.categories.series || []
   }
-  async getSeries(): Promise<Series[]> {
-    return []
+
+  async getSeries(categoryId?: string): Promise<Series[]> {
+    await this.ensureLoaded()
+    const series = this.catalog?.series || []
+    if (categoryId) return series.filter((show) => show.category_id === categoryId)
+    return series
   }
 
   getLiveStreamUrl(streamId: number): string {
-    return this.streams.live.find((s) => s.stream_id === streamId)?.direct_source || ''
+    return this.catalog?.live.find((stream) => stream.stream_id === streamId)?.direct_source || ''
   }
 
   getStreamUrl(streamId: number, _extension?: string): string {
-    return this.getLiveStreamUrl(streamId)
+    return this.catalog?.movieUrls.get(streamId) || this.getLiveStreamUrl(streamId)
+  }
+
+  getSeriesStreamUrl(streamId: number, _extension?: string): string {
+    return this.catalog?.episodeUrls.get(streamId) || ''
   }
 
   async getShortEPG(): Promise<any> {
     return null
   }
+
   async getTmdbData(
     _imdbId?: string,
     _rawTitle?: string,
@@ -146,13 +111,22 @@ export class M3UClient {
   ): Promise<any> {
     return null
   }
-  async getSeriesInfo(_seriesId: number): Promise<any> {
-    return null
+
+  async getSeriesInfo(seriesId: number): Promise<any> {
+    await this.ensureLoaded()
+    return this.catalog?.seriesDetails.get(seriesId) || null
   }
-  async getMovieInfo(_vodId: number): Promise<any> {
-    return null
-  }
-  getSeriesStreamUrl(_streamId: number, _extension: string): string {
-    return ''
+
+  async getMovieInfo(vodId: number): Promise<any> {
+    await this.ensureLoaded()
+    const movie = this.catalog?.vod.find((item) => item.stream_id === vodId)
+    if (!movie) return null
+    return {
+      info: { name: movie.name, cover: movie.stream_icon },
+      movie_data: {
+        stream_id: vodId,
+        container_extension: movie.container_extension || 'mp4'
+      }
+    }
   }
 }

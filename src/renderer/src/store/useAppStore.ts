@@ -4,6 +4,7 @@ import { Category, LiveStream, Movie, Series, SessionData } from '../types/iptv'
 import { XStreamClient } from '../api/XStreamClient'
 import { M3UClient } from '../api/M3UClient'
 import { isElectron } from '../utils/platform'
+import { playlistCacheKey } from '../utils/catalog'
 
 // Custom storage engine for Zustand persistence using Electron's file system if available
 const persistentStorage = {
@@ -341,22 +342,24 @@ export const useAppStore = create<AppState>()(
           timestamp: Date.now()
         }
 
+        const cacheKey = playlistCacheKey(get().session)
         if (isElectron()) {
           // @ts-ignore
-          await window.electron.ipcRenderer.invoke('iptv-save-cache', { key: 'playlist', data })
+          await window.electron.ipcRenderer.invoke('iptv-save-cache', { key: cacheKey, data })
         } else {
-          localStorage.setItem('iptv-playlist-cache', JSON.stringify(data))
+          localStorage.setItem(`iptv-playlist-cache:${cacheKey}`, JSON.stringify(data))
         }
         set({ lastSync: Date.now() })
       },
 
       loadCache: async () => {
         let data: any = null
+        const cacheKey = playlistCacheKey(get().session)
         if (isElectron()) {
           // @ts-ignore
-          data = await window.electron.ipcRenderer.invoke('iptv-load-cache', 'playlist')
+          data = await window.electron.ipcRenderer.invoke('iptv-load-cache', cacheKey)
         } else {
-          const cached = localStorage.getItem('iptv-playlist-cache')
+          const cached = localStorage.getItem(`iptv-playlist-cache:${cacheKey}`)
           if (cached) data = JSON.parse(cached)
         }
 

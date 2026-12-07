@@ -527,7 +527,7 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
   return (
     <div
       ref={containerRef}
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 backdrop-blur-3xl p-4 md:p-8"
+      className="player-fill relative h-full w-full overflow-hidden bg-black"
       onMouseMove={handleMouseMove}
       onMouseLeave={() => setShowControls(false)}
     >
@@ -537,10 +537,10 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
       {/* EPG Chart */}
       {isEPGOpen && <EPGChart />}
 
-      <div className="relative w-full h-full max-w-[95vw] max-h-[90vh] aspect-video bg-black rounded-3xl overflow-hidden shadow-[0_0_100px_rgba(0,0,0,0.8)]">
+      <div className="relative h-full w-full bg-black">
         <video
           ref={videoRef}
-          className="w-full h-full object-contain"
+          className="absolute inset-0 h-full w-full bg-black object-contain"
           autoPlay={autoPlay}
           playsInline
           muted={isMuted}

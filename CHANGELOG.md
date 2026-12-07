@@ -1,3 +1,11 @@
+# Release v1.0.28 (VOD Catalog & Fullscreen Playback)
+
+## Fixes
+
+- **Provider switch reloads VOD**: Switching playlists now resyncs that account instead of reusing the previous provider's cache or category. Movie and series lists load the new catalog, including providers that return categories as objects instead of arrays.
+- **M3U movies and series**: M3U playlists now separate live, movies, and series, so VOD from an M3U provider shows up and can be played.
+- **Edge-to-edge video**: Removed the inset frame around live and VOD playback. Fullscreen fills the screen with no padding or rounded border.
+
 # Release v1.0.27 (Build Fix)
 
 ## Fixes

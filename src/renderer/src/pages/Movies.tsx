@@ -3,11 +3,13 @@ import MovieRail from '../components/MovieRail'
 import MovieGrid from '../components/MovieGrid'
 import { useAppStore } from '../store/useAppStore'
 import { filterByLatin } from '../utils/stringUtils'
+import { sessionIdentity } from '../utils/catalog'
 import { Filter, Loader2 } from 'lucide-react'
 import { Category, Movie } from '../types/iptv'
 
 const Movies: React.FC = () => {
   const { client, recentlyWatched, searchQuery, setDetailsItem, latinOnly } = useAppStore()
+  const accountId = useAppStore((state) => sessionIdentity(state.session))
   const [categories, setCategories] = useState<Category[]>([])
   const [movies, setMovies] = useState<Movie[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -23,39 +25,62 @@ const Movies: React.FC = () => {
   }
 
   useEffect(() => {
+    setCategories([])
+    setMovies([])
+    setSelectedCategory(null)
+  }, [accountId])
+
+  useEffect(() => {
+    let cancelled = false
     const fetchCategories = async () => {
       if (!client) return
       setIsLoading(true)
       try {
         const cats = await client.getVodCategories()
-        setCategories(cats)
-        if (cats.length > 0) {
-          const firstCat = cats[0].category_id
-          setSelectedCategory(firstCat)
-        }
+        if (cancelled) return
+        const list = Array.isArray(cats) ? cats : []
+        setCategories(list)
+        setSelectedCategory((current) => {
+          if (current && list.some((category) => String(category.category_id) === current)) {
+            return current
+          }
+          return list.length > 0 ? String(list[0].category_id) : null
+        })
       } catch (error) {
         console.error('Failed to fetch movie categories', error)
+        if (!cancelled) setCategories([])
       } finally {
-        setIsLoading(false)
+        if (!cancelled) setIsLoading(false)
       }
     }
     fetchCategories()
-  }, [client])
+    return () => {
+      cancelled = true
+    }
+  }, [client, accountId])
 
   useEffect(() => {
+    let cancelled = false
     const fetchMovies = async () => {
-      if (!client || !selectedCategory) return
+      if (!client || !selectedCategory) {
+        setMovies([])
+        return
+      }
       setIsCategoryLoading(true)
       try {
         const streams = await client.getVodStreams(selectedCategory)
-        setMovies(streams)
+        if (!cancelled) setMovies(Array.isArray(streams) ? streams : [])
       } catch (error) {
         console.error('Failed to fetch movies', error)
+        if (!cancelled) setMovies([])
       } finally {
-        setIsCategoryLoading(false)
+        if (!cancelled) setIsCategoryLoading(false)
       }
     }
     fetchMovies()
+    return () => {
+      cancelled = true
+    }
   }, [client, selectedCategory])
 
   const filteredMovies = useMemo(() => {
@@ -79,8 +104,8 @@ const Movies: React.FC = () => {
             >
               {filteredCategories.map((cat) => (
                 <option
-                  key={cat.category_id}
-                  value={cat.category_id}
+                  key={String(cat.category_id)}
+                  value={String(cat.category_id)}
                   className="bg-bg-secondary text-white"
                 >
                   {cat.category_name}

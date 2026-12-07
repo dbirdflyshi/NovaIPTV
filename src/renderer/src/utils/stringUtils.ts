@@ -17,6 +17,7 @@ export const filterByLatin = <T extends { name?: string; title?: string; categor
   items: T[],
   enabled: boolean
 ): T[] => {
+  if (!Array.isArray(items)) return []
   if (!enabled) return items
   return items.filter((item) => {
     const text = item.name || item.title || item.category_name || ''
