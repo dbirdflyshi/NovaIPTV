@@ -60,16 +60,28 @@ export function narrowToCategory<T extends { category_id?: string | number; cate
   return items
 }
 
+function collectCategoryIds(value: unknown, into: string[]): void {
+  if (value == null || value === '') return
+  if (Array.isArray(value)) {
+    value.forEach((entry) => collectCategoryIds(entry, into))
+    return
+  }
+  String(value)
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .forEach((id) => into.push(id))
+}
+
 export function inCategory(
-  item: { category_id?: string | number; category_ids?: Array<string | number> },
+  item: { category_id?: string | number | Array<string | number>; category_ids?: Array<string | number> },
   categoryId: string
 ): boolean {
   const target = String(categoryId)
-  if (item.category_id != null && String(item.category_id) === target) return true
-  if (Array.isArray(item.category_ids)) {
-    return item.category_ids.some((id) => String(id) === target)
-  }
-  return false
+  const ids: string[] = []
+  collectCategoryIds(item.category_id, ids)
+  collectCategoryIds(item.category_ids, ids)
+  return ids.some((id) => id === target)
 }
 
 export function normalizeCategory(raw: any): Category {

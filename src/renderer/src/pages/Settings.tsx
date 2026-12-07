@@ -22,6 +22,8 @@ const Settings: React.FC = () => {
     themeColor,
     latinOnly,
     setLatinOnly,
+    showPosterTitles,
+    setShowPosterTitles,
     switchAccount,
     removeAccount,
     setThemeColor,
@@ -341,6 +343,27 @@ const Settings: React.FC = () => {
                 >
                   <div
                     className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-white transition-all duration-500 transform ${latinOnly ? 'translate-x-8 shadow-lg' : 'translate-x-0'}`}
+                  />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between group">
+                <div className="space-y-1">
+                  <h3 className="text-white font-black uppercase tracking-widest text-sm italic">
+                    Show Titles Under Posters
+                  </h3>
+                  <p className="text-zinc-500 text-xs font-medium max-w-md italic uppercase">
+                    Show the movie or series name below each poster so titles stay readable when
+                    artwork is missing.
+                  </p>
+                </div>
+                <button
+                  onClick={() => setShowPosterTitles(!showPosterTitles)}
+                  className={`relative w-16 h-8 rounded-full transition-all duration-500 border overflow-hidden ${showPosterTitles ? 'border-transparent shadow-[0_0_20px_rgba(255,255,255,0.1)]' : 'bg-white/5 border-white/10'}`}
+                  style={{ backgroundColor: showPosterTitles ? 'var(--theme-primary)' : 'transparent' }}
+                >
+                  <div
+                    className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-white transition-all duration-500 transform ${showPosterTitles ? 'translate-x-8 shadow-lg' : 'translate-x-0'}`}
                   />
                 </button>
               </div>

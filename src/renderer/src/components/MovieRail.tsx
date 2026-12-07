@@ -1,6 +1,8 @@
 import React from 'react'
 import { motion } from 'framer-motion'
 import { Star, Play, Trophy } from 'lucide-react'
+import { useAppStore } from '../store/useAppStore'
+import { lookupPoster } from '../api/tmdb'
 
 export interface MovieItem {
   id: number
@@ -8,6 +10,7 @@ export interface MovieItem {
   image: string
   rating?: string
   year?: string
+  mediaType?: 'movie' | 'tv' | 'live'
 }
 
 interface MovieRailProps {
@@ -20,9 +23,30 @@ export const MovieCard: React.FC<{ item: MovieItem; onSelect?: (item: MovieItem)
   item,
   onSelect
 }) => {
+  const showPosterTitles = useAppStore((state) => state.showPosterTitles)
   const [imgSrc, setImgSrc] = React.useState(item.image)
-  const [hasError, setHasError] = React.useState(false)
+  const [hasError, setHasError] = React.useState(!item.image)
   const [isLoaded, setIsLoaded] = React.useState(false)
+
+  React.useEffect(() => {
+    setImgSrc(item.image)
+    setHasError(!item.image)
+    setIsLoaded(false)
+  }, [item.image, item.id])
+
+  React.useEffect(() => {
+    if (!item.title || item.mediaType === 'live') return
+    let cancelled = false
+    lookupPoster(item.title, item.mediaType === 'tv' ? 'tv' : 'movie').then((poster) => {
+      if (cancelled || !poster) return
+      setImgSrc(poster)
+      setHasError(false)
+      setIsLoaded(false)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [item.title, item.mediaType])
 
   const fallbackImage =
     'https://images.unsplash.com/photo-1594909122845-11baa439b7bf?q=80&w=500&auto=format&fit=crop'
@@ -76,6 +100,11 @@ export const MovieCard: React.FC<{ item: MovieItem; onSelect?: (item: MovieItem)
           </div>
         </div>
       </div>
+      {showPosterTitles && (
+        <p className="mt-2 px-1 text-xs font-bold leading-tight text-white line-clamp-2" title={item.title}>
+          {item.title}
+        </p>
+      )}
     </motion.div>
   )
 }

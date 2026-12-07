@@ -69,6 +69,7 @@ interface AppState {
   isSidebarExpanded: boolean
   customCategories: Record<string, { name: string; streamIds: number[] }>
   latinOnly: boolean
+  showPosterTitles: boolean
   isAddingAccount: boolean
   leagueOrder: string[]
   uiScale: number
@@ -95,6 +96,7 @@ interface AppState {
   setAllStreams: (type: 'live' | 'vod' | 'series', streams: any[]) => void
   setSearchQuery: (query: string) => void
   setLatinOnly: (latinOnly: boolean) => void
+  setShowPosterTitles: (showPosterTitles: boolean) => void
   setActiveStream: (
     stream: {
       url: string
@@ -160,6 +162,7 @@ export const useAppStore = create<AppState>()(
       isSidebarExpanded: true,
       customCategories: {},
       latinOnly: false,
+      showPosterTitles: true,
       isAddingAccount: false,
       leagueOrder: [],
       uiScale: 1,
@@ -273,6 +276,7 @@ export const useAppStore = create<AppState>()(
       setSearchQuery: (query) => set({ searchQuery: query }),
 
       setLatinOnly: (latinOnly) => set({ latinOnly }),
+      setShowPosterTitles: (showPosterTitles) => set({ showPosterTitles }),
 
       setFollowedLeagues: (followedLeagues) => set({ followedLeagues }),
 
@@ -339,6 +343,7 @@ export const useAppStore = create<AppState>()(
           allLiveStreams,
           allVodStreams,
           allSeriesStreams,
+          version: 2,
           timestamp: Date.now()
         }
 
@@ -363,7 +368,7 @@ export const useAppStore = create<AppState>()(
           if (cached) data = JSON.parse(cached)
         }
 
-        if (!data) return false
+        if (!data || data.version !== 2) return false
 
         set({
           liveCategories: data.liveCategories || [],
@@ -436,6 +441,7 @@ export const useAppStore = create<AppState>()(
           isSidebarExpanded: state.isSidebarExpanded,
           followedLeagues: state.followedLeagues,
           latinOnly: state.latinOnly,
+          showPosterTitles: state.showPosterTitles !== false,
           leagueOrder: state.leagueOrder || [],
           uiScale: state.uiScale || 1,
           streamFormat: state.streamFormat || 'ts'

@@ -2,6 +2,7 @@ import type { Category, LiveStream, Movie, Series } from '../types/iptv'
 import { request as platformRequest } from '../utils/platform'
 import { mapIptvError } from '../utils/errorMapper'
 import { parseM3U, type ParsedM3U } from './m3uCatalog'
+import { fetchTmdbDetails } from './tmdb'
 
 export class M3UClient {
   private m3uUrl: string
@@ -105,11 +106,11 @@ export class M3UClient {
   }
 
   async getTmdbData(
-    _imdbId?: string,
-    _rawTitle?: string,
-    _preferredType?: 'movie' | 'tv'
+    imdbId?: string,
+    rawTitle?: string,
+    preferredType: 'movie' | 'tv' = 'movie'
   ): Promise<any> {
-    return null
+    return fetchTmdbDetails(imdbId, rawTitle, preferredType)
   }
 
   async getSeriesInfo(seriesId: number): Promise<any> {

@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { useAppStore } from '../store/useAppStore'
 import { filterByLatin } from '../utils/stringUtils'
-import { sessionIdentity } from '../utils/catalog'
+import { inCategory, sessionIdentity } from '../utils/catalog'
 import { Category, LiveStream } from '../types/iptv'
 import { Play, Plus, Trash2, FolderPlus, ChevronRight, Grid, List, Loader2, X } from 'lucide-react'
 import { ChannelCard } from '../components/ChannelCard'
@@ -91,7 +91,14 @@ const LiveTV: React.FC = () => {
     }
   }
 
+  const seenAccount = useRef<string | null>(null)
   useEffect(() => {
+    if (seenAccount.current === null) {
+      seenAccount.current = accountId
+      return
+    }
+    if (seenAccount.current === accountId) return
+    seenAccount.current = accountId
     setCategories([])
     setChannels([])
     setSelectedCategory(null)
@@ -112,7 +119,12 @@ const LiveTV: React.FC = () => {
           if (current && list.some((category) => String(category.category_id) === current)) {
             return current
           }
-          return list.length > 0 ? String(list[0].category_id) : null
+          const stored = useAppStore.getState().allLiveStreams || []
+          const withChannels = list.find((category) =>
+            stored.some((stream) => inCategory(stream, String(category.category_id)))
+          )
+          const next = withChannels || list[0]
+          return next ? String(next.category_id) : null
         })
       } catch (error) {
         console.error('Failed to fetch live data', error)
@@ -130,14 +142,19 @@ const LiveTV: React.FC = () => {
     let cancelled = false
     const fetchChannels = async () => {
       if (!client || !selectedCategory || selectedCategory.startsWith('custom_')) {
-        setChannels([])
+        if (!selectedCategory?.startsWith('custom_')) setChannels([])
+        setIsCategoryLoading(false)
         return
       }
       setIsCategoryLoading(true)
       try {
         const streams = await client.getLiveStreams(selectedCategory)
         if (cancelled) return
-        const list = Array.isArray(streams) ? streams : []
+        let list = Array.isArray(streams) ? streams : []
+        if (list.length === 0) {
+          const stored = useAppStore.getState().allLiveStreams || []
+          list = stored.filter((stream) => inCategory(stream, selectedCategory))
+        }
         setChannels(list)
 
         if (viewMode === 'list' && list.length > 0) {
@@ -158,7 +175,10 @@ const LiveTV: React.FC = () => {
         }
       } catch (error) {
         console.error('Failed to fetch streams', error)
-        if (!cancelled) setChannels([])
+        if (!cancelled) {
+          const stored = useAppStore.getState().allLiveStreams || []
+          setChannels(stored.filter((stream) => inCategory(stream, selectedCategory!)))
+        }
       } finally {
         if (!cancelled) setIsCategoryLoading(false)
       }

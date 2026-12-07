@@ -143,7 +143,8 @@ const Movies: React.FC = () => {
                     title: (m as any).name,
                     image: (m as any).stream_icon || (m as any).cover,
                     rating: (m as any).rating,
-                    year: (m as any).added
+                    year: (m as any).added,
+                    mediaType: 'movie' as const
                   }))}
                 onSelectItem={handleMovieSelect}
               />
@@ -156,7 +157,8 @@ const Movies: React.FC = () => {
                 title: m.name,
                 image: m.stream_icon,
                 rating: m.rating,
-                year: m.added
+                year: m.added,
+                mediaType: 'movie' as const
               }))}
               onSelectItem={handleMovieSelect}
             />

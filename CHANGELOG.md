@@ -1,3 +1,11 @@
+# Release v1.0.29 (Poster Titles & Live Channels)
+
+## Fixes
+
+- **Better poster matching**: Movie and series titles are cleaned before artwork search so provider tags, years, and quality markers do not break TMDB lookups.
+- **Titles under posters**: Added a Settings toggle (on by default) to show the name below each poster.
+- **Live TV channels restored**: Live channel lists no longer disappear after a provider switch, and M3U live streams stay classified as Live TV instead of movies.
+
 # Release v1.0.28 (VOD Catalog & Fullscreen Playback)
 
 ## Fixes

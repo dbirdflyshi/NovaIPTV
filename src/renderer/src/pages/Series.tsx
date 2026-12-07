@@ -140,7 +140,8 @@ const SeriesPage: React.FC = () => {
                 title: (m as any).name,
                 image: (m as any).stream_icon || (m as any).cover,
                 rating: (m as any).rating,
-                year: (m as any).added
+                year: (m as any).added,
+                mediaType: 'tv' as const
               }))}
               onSelectItem={handleSeriesSelect}
             />
@@ -153,7 +154,8 @@ const SeriesPage: React.FC = () => {
               title: s.name,
               image: s.cover,
               rating: s.rating,
-              year: s.last_modified
+              year: s.last_modified,
+              mediaType: 'tv' as const
             }))}
             onSelectItem={handleSeriesSelect}
           />

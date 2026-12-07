@@ -108,7 +108,8 @@ const SearchResults: React.FC = () => {
                   title: m.name,
                   image: m.stream_icon,
                   rating: m.rating,
-                  year: m.added
+                  year: m.added,
+                  mediaType: 'movie'
                 }}
                 onSelect={() => setDetailsItem(m, 'movies')}
               />
@@ -137,7 +138,8 @@ const SearchResults: React.FC = () => {
                   title: s.name,
                   image: s.cover,
                   rating: s.rating,
-                  year: s.last_modified
+                  year: s.last_modified,
+                  mediaType: 'tv'
                 }}
                 onSelect={() => setDetailsItem(s, 'series')}
               />

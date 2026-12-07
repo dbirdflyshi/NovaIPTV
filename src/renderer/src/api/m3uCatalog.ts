@@ -62,19 +62,27 @@ function parseEpisodeTitle(name: string): { show: string; season: number; episod
   return null
 }
 
+function isLiveUrl(url: string): boolean {
+  const path = url.toLowerCase()
+  if (path.includes('/live/')) return true
+  const ext = extensionOf(url)
+  return ext === 'ts' || ext === 'm3u8' || ext === 'mpd'
+}
+
 function classify(url: string, group: string, name: string): Kind {
   const path = url.toLowerCase()
   if (path.includes('/series/')) return 'series'
   if (path.includes('/movie/') || path.includes('/vod/')) return 'vod'
-  if (path.includes('/live/')) return 'live'
-  if (parseEpisodeTitle(name)) return 'series'
+  if (isLiveUrl(url)) return 'live'
+  if (/\bS\d{1,2}[\s._-]*E\d{1,3}\b/i.test(name)) return 'series'
 
   const ext = extensionOf(url)
   if (['mp4', 'mkv', 'avi', 'mov', 'm4v', 'wmv'].includes(ext)) return 'vod'
 
-  const blob = `${group} ${name}`.toLowerCase()
-  if (/\b(series|tv\s*shows?)\b/.test(blob)) return 'series'
-  if (/\b(movies?|films?|cinema|\bvod\b)\b/.test(blob)) return 'vod'
+  const groupName = group.toLowerCase()
+  const liveGroup = /\b(channel|channels|live|tv)\b/.test(groupName)
+  if (!liveGroup && /\b(series|tv\s*shows?)\b/.test(groupName)) return 'series'
+  if (!liveGroup && /\b(movies?|films?|cinema)\b/.test(groupName)) return 'vod'
   return 'live'
 }
 

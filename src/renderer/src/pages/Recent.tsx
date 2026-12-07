@@ -56,7 +56,8 @@ const Recent: React.FC = () => {
                   id: item.stream_id,
                   title: item.name,
                   image: item.stream_icon || '',
-                  rating: 'LIVE'
+                  rating: 'LIVE',
+                  mediaType: 'live' as const
                 }))}
                 onSelectItem={handleItemSelect}
               />
@@ -70,7 +71,8 @@ const Recent: React.FC = () => {
                   title: item.name,
                   image: item.stream_icon || '',
                   rating: item.rating,
-                  year: item.added
+                  year: item.added,
+                  mediaType: 'movie' as const
                 }))}
                 onSelectItem={handleItemSelect}
               />
@@ -84,7 +86,8 @@ const Recent: React.FC = () => {
                   title: item.name,
                   image: item.cover || '',
                   rating: item.rating,
-                  year: item.last_modified
+                  year: item.last_modified,
+                  mediaType: 'tv' as const
                 }))}
                 onSelectItem={handleItemSelect}
               />
