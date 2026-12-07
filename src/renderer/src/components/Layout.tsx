@@ -3,6 +3,7 @@ import { Search, X } from 'lucide-react'
 import Sidebar from './Sidebar'
 import { useAppStore } from '../store/useAppStore'
 import { filterByLatin } from '../utils/stringUtils'
+import { isLiveLikeItem } from '../utils/streamKind'
 import PlayerModal from './PlayerModal'
 import DetailsModal from './DetailsModal'
 import { ChannelCard } from './ChannelCard'
@@ -37,7 +38,9 @@ const SearchResults: React.FC = () => {
 
   const filteredMovies = React.useMemo(() => {
     const query = searchQuery.toLowerCase()
-    const filtered = allVodStreams.filter((s) => s.name.toLowerCase().includes(query))
+    const filtered = allVodStreams.filter(
+      (s) => s.name.toLowerCase().includes(query) && !isLiveLikeItem(s)
+    )
     return filterByLatin(filtered, latinOnly).slice(0, 30)
   }, [allVodStreams, searchQuery, latinOnly])
 

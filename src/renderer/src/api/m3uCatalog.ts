@@ -1,4 +1,5 @@
 import type { Category, LiveStream, Movie, Series } from '../types/iptv'
+import { classifyStream, urlExtension } from '../utils/streamKind'
 
 export interface M3UEpisode {
   id: number
@@ -30,14 +31,6 @@ export interface ParsedM3U {
   seriesDetails: Map<number, M3USeriesDetail>
 }
 
-type Kind = 'live' | 'vod' | 'series'
-
-function extensionOf(url: string): string {
-  const clean = url.split('?')[0]
-  const match = clean.match(/\.([a-z0-9]{2,4})$/i)
-  return match ? match[1].toLowerCase() : 'mp4'
-}
-
 function parseEpisodeTitle(name: string): { show: string; season: number; episode: number; title: string } | null {
   const patterns = [
     /^(.*?)[\s._-]+S(\d{1,2})[\s._-]*E(\d{1,3})[\s._-]*(.*)$/i,
@@ -60,30 +53,6 @@ function parseEpisodeTitle(name: string): { show: string; season: number; episod
   }
 
   return null
-}
-
-function isLiveUrl(url: string): boolean {
-  const path = url.toLowerCase()
-  if (path.includes('/live/')) return true
-  const ext = extensionOf(url)
-  return ext === 'ts' || ext === 'm3u8' || ext === 'mpd'
-}
-
-function classify(url: string, group: string, name: string): Kind {
-  const path = url.toLowerCase()
-  if (path.includes('/series/')) return 'series'
-  if (path.includes('/movie/') || path.includes('/vod/')) return 'vod'
-  if (isLiveUrl(url)) return 'live'
-  if (/\bS\d{1,2}[\s._-]*E\d{1,3}\b/i.test(name)) return 'series'
-
-  const ext = extensionOf(url)
-  if (['mp4', 'mkv', 'avi', 'mov', 'm4v', 'wmv'].includes(ext)) return 'vod'
-
-  const groupName = group.toLowerCase()
-  const liveGroup = /\b(channel|channels|live|tv)\b/.test(groupName)
-  if (!liveGroup && /\b(series|tv\s*shows?)\b/.test(groupName)) return 'series'
-  if (!liveGroup && /\b(movies?|films?|cinema)\b/.test(groupName)) return 'vod'
-  return 'live'
 }
 
 function categoriesFrom(ids: Map<string, string>): Category[] {
@@ -142,7 +111,11 @@ export function parseM3U(content: string): ParsedM3U {
 
     if (!line.startsWith('http') || !current) continue
 
-    const kind = classify(line, current.group, current.name)
+    const kind = classifyStream({
+      url: line,
+      name: current.name,
+      group: current.group
+    })
 
     if (kind === 'vod') {
       const streamId = nextMovieId++
@@ -158,7 +131,7 @@ export function parseM3U(content: string): ParsedM3U {
         rating_5based: 0,
         added: '',
         category_id: current.group,
-        container_extension: extensionOf(line),
+        container_extension: urlExtension(line) || 'mp4',
         custom_sid: '',
         direct_source: line
       })
@@ -204,7 +177,7 @@ export function parseM3U(content: string): ParsedM3U {
         title: parsed?.title || current.name,
         season: parsed?.season || 1,
         episode_num: episodeNum,
-        container_extension: extensionOf(line),
+        container_extension: urlExtension(line) || 'mp4',
         direct_source: line
       }
       record.episodes.push(episode)

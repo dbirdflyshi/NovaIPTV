@@ -72,7 +72,10 @@ export class M3UClient {
 
   async getVodStreams(categoryId?: string): Promise<Movie[]> {
     await this.ensureLoaded()
-    const vod = this.catalog?.vod || []
+    const vod = (this.catalog?.vod || []).filter((movie) => {
+      const type = String(movie.stream_type || '').toLowerCase()
+      return !type.includes('live')
+    })
     if (categoryId) return vod.filter((movie) => movie.category_id === categoryId)
     return vod
   }

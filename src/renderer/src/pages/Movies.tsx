@@ -4,6 +4,7 @@ import MovieGrid from '../components/MovieGrid'
 import { useAppStore } from '../store/useAppStore'
 import { filterByLatin } from '../utils/stringUtils'
 import { sessionIdentity } from '../utils/catalog'
+import { isLiveLikeItem } from '../utils/streamKind'
 import { Filter, Loader2 } from 'lucide-react'
 import { Category, Movie } from '../types/iptv'
 
@@ -69,7 +70,8 @@ const Movies: React.FC = () => {
       setIsCategoryLoading(true)
       try {
         const streams = await client.getVodStreams(selectedCategory)
-        if (!cancelled) setMovies(Array.isArray(streams) ? streams : [])
+        const list = (Array.isArray(streams) ? streams : []).filter((movie) => !isLiveLikeItem(movie))
+        if (!cancelled) setMovies(list)
       } catch (error) {
         console.error('Failed to fetch movies', error)
         if (!cancelled) setMovies([])

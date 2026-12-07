@@ -1,3 +1,11 @@
+# Release v1.0.31 (Channels Misfiled as Movies)
+
+## Fixes
+
+- **Live vs movie classification**: Extensionless IPTV URLs no longer default to `.mp4`, which was filing live channels under Movies. Channels now stay in Live TV.
+- **Catalog repartition on sync**: Streams marked live (or with live URLs/extensions) are moved out of the movie library into Live TV during sync.
+- **Playback routing**: Opening a misclassified channel from Movies now uses the live player instead of the VOD player.
+
 # Release v1.0.30 (Live Channels Restore)
 
 ## Fixes

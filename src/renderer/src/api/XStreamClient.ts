@@ -128,6 +128,7 @@ export class XStreamClient {
 
     return {
       ...stream,
+      stream_type: 'live',
       stream_id: Number(stream?.stream_id ?? stream?.id ?? 0),
       name: stream?.name || stream?.title || 'Untitled',
       stream_icon: stream?.stream_icon || stream?.cover || '',
@@ -171,20 +172,36 @@ export class XStreamClient {
     return asCatalogArray(data).map(normalizeCategory).filter((category) => category.category_id !== '')
   }
 
+  private keepMoviesOnly(items: Movie[]): Movie[] {
+    return items.filter((movie) => {
+      const type = String(movie.stream_type || '').toLowerCase()
+      if (type.includes('live')) return false
+      const ext = String(movie.container_extension || '').toLowerCase()
+      if (ext === 'ts' || ext === 'm3u8' || ext === 'mpd') return false
+      return true
+    })
+  }
+
   async getVodStreams(categoryId?: string): Promise<Movie[]> {
     if (!categoryId) {
-      const all = asCatalogArray(await this.request('get_vod_streams')).map(normalizeMovie)
+      const all = this.keepMoviesOnly(
+        asCatalogArray(await this.request('get_vod_streams')).map(normalizeMovie)
+      )
       this.allVod = all
       return all
     }
 
-    const filtered = asCatalogArray(
-      await this.request('get_vod_streams', this.categoryParams(categoryId))
-    ).map(normalizeMovie)
+    const filtered = this.keepMoviesOnly(
+      asCatalogArray(await this.request('get_vod_streams', this.categoryParams(categoryId))).map(
+        normalizeMovie
+      )
+    )
     if (filtered.length > 0) return narrowToCategory(filtered, categoryId)
 
     if (!this.allVod) {
-      this.allVod = asCatalogArray(await this.request('get_vod_streams')).map(normalizeMovie)
+      this.allVod = this.keepMoviesOnly(
+        asCatalogArray(await this.request('get_vod_streams')).map(normalizeMovie)
+      )
     }
     return this.allVod.filter((movie) => inCategory(movie, categoryId))
   }

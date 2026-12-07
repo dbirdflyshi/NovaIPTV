@@ -2,9 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Play, Star, Loader2 } from 'lucide-react'
 import { useAppStore } from '../store/useAppStore'
-// Utility imports removed as they were unused
-
-// cn utility removed as it was unused in final version
+import { isLiveLikeItem, looksLikeLiveUrl } from '../utils/streamKind'
 
 interface DetailsModalProps {
   isOpen: boolean
@@ -86,11 +84,37 @@ const DetailsModal: React.FC<DetailsModalProps> = ({ isOpen, onClose, item, type
 
   const handlePlayMovie = () => {
     if (!client) return
-    const extension = movieInfo?.movie_data?.container_extension || 'mp4'
+    const streamId = Number(item.stream_id || item.id || 0)
+    const direct = item.direct_source || movieInfo?.movie_data?.direct_source || ''
+    const liveLike =
+      isLiveLikeItem({
+        stream_type: item.stream_type || movieInfo?.movie_data?.stream_type,
+        direct_source: direct,
+        container_extension:
+          item.container_extension || movieInfo?.movie_data?.container_extension,
+        name: item.name || item.title
+      }) || looksLikeLiveUrl(direct)
+
+    if (liveLike) {
+      const liveUrl =
+        (typeof direct === 'string' && direct.startsWith('http') && direct) ||
+        client.getLiveStreamUrl(streamId)
+      setActiveStream({
+        url: liveUrl,
+        title: item.name || item.title,
+        type: 'live',
+        streamId
+      })
+      onClose()
+      return
+    }
+
+    const extension = movieInfo?.movie_data?.container_extension || item.container_extension || 'mp4'
     setActiveStream({
-      url: (client as any).getStreamUrl(item.id, extension),
-      title: item.title,
-      type: 'vod'
+      url: (client as any).getStreamUrl(streamId, extension),
+      title: item.name || item.title,
+      type: 'vod',
+      streamId
     })
     onClose()
   }

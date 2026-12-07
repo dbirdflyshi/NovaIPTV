@@ -15,6 +15,7 @@ import { XStreamClient } from './api/XStreamClient'
 import { M3UClient } from './api/M3UClient'
 import { mapIptvError } from './utils/errorMapper'
 import { sessionIdentity } from './utils/catalog'
+import { partitionCatalog } from './utils/partitionCatalog'
 import DebugConsole from './components/DebugConsole'
 import { initRendererLogger } from './utils/logger'
 
@@ -60,28 +61,43 @@ const LoadingScreen = ({ onComplete }: { onComplete: () => void }) => {
 
       setStatus('Fetching Live Categories...')
       const liveCats = await client.getLiveCategories()
-      setCategories('live', Array.isArray(liveCats) ? liveCats : [])
+      const liveCatList = Array.isArray(liveCats) ? liveCats : []
+      setCategories('live', liveCatList)
       setProgress(25)
 
       setStatus('Syncing Live TV Channels...')
       const allLive = await client.getLiveStreams()
-      const liveList = Array.isArray(allLive) ? allLive : []
-      useAppStore.getState().setAllStreams('live', liveList)
-      console.log(`[Sync] Live channels loaded: ${liveList.length}`)
+      const liveRaw = Array.isArray(allLive) ? allLive : []
       setProgress(50)
 
       setStatus('Syncing Movies...')
       const vodCats = await client.getVodCategories()
-      setCategories('vod', Array.isArray(vodCats) ? vodCats : [])
+      const vodCatList = Array.isArray(vodCats) ? vodCats : []
+      setCategories('vod', vodCatList)
       const allVod = await client.getVodStreams()
-      useAppStore.getState().setAllStreams('vod', Array.isArray(allVod) ? allVod : [])
+      const vodRaw = Array.isArray(allVod) ? allVod : []
       setProgress(75)
 
       setStatus('Syncing Series...')
       const seriesCats = await client.getSeriesCategories()
       setCategories('series', Array.isArray(seriesCats) ? seriesCats : [])
       const allSeries = await client.getSeries()
-      useAppStore.getState().setAllStreams('series', Array.isArray(allSeries) ? allSeries : [])
+      const seriesRaw = Array.isArray(allSeries) ? allSeries : []
+
+      const partitioned = partitionCatalog({
+        live: liveRaw,
+        vod: vodRaw,
+        series: seriesRaw,
+        liveCategories: liveCatList,
+        vodCategories: vodCatList
+      })
+      setCategories('live', partitioned.liveCategories)
+      useAppStore.getState().setAllStreams('live', partitioned.live)
+      useAppStore.getState().setAllStreams('vod', partitioned.vod)
+      useAppStore.getState().setAllStreams('series', partitioned.series)
+      console.log(
+        `[Sync] Catalog partitioned | live=${partitioned.live.length} vod=${partitioned.vod.length} series=${partitioned.series.length}`
+      )
 
       setStatus('Finalizing & Caching...')
       await saveCache()

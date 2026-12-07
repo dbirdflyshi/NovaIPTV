@@ -343,7 +343,7 @@ export const useAppStore = create<AppState>()(
           allLiveStreams,
           allVodStreams,
           allSeriesStreams,
-          version: 2,
+          version: 3,
           timestamp: Date.now()
         }
 
@@ -368,7 +368,7 @@ export const useAppStore = create<AppState>()(
           if (cached) data = JSON.parse(cached)
         }
 
-        if (!data || data.version !== 2) return false
+        if (!data || data.version !== 3) return false
 
         set({
           liveCategories: data.liveCategories || [],
