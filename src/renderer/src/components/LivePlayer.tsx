@@ -416,7 +416,11 @@ const LivePlayer: React.FC<LivePlayerProps> = ({ url, title, autoPlay = true, on
     const newIndex = direction === 'prev' ? currentIndex - 1 : currentIndex + 1
     if (newIndex >= 0 && newIndex < allLiveStreams.length) {
       const stream = allLiveStreams[newIndex]
-      const streamUrl = client?.getStreamUrl(stream.stream_id, 'live') || ''
+      const direct = (stream as any).direct_source
+      const streamUrl =
+        (typeof direct === 'string' && direct.startsWith('http') && direct) ||
+        client?.getLiveStreamUrl(stream.stream_id) ||
+        ''
       setActiveStream({ url: streamUrl, title: stream.name, type: 'live', streamId: stream.stream_id })
     }
   }

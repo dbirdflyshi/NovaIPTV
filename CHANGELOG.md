@@ -1,3 +1,11 @@
+# Release v1.0.30 (Live Channels Restore)
+
+## Fixes
+
+- **Live TV uses synced catalog**: The Live Guide now reads channels from the synced playlist store (with an All Channels view) instead of depending on fragile per-category API calls that could return empty.
+- **Hardened live parsing**: Live stream IDs, category IDs, and provider response wrappers are normalized more defensively so channels are not dropped.
+- **Live playback URLs**: Channel surfing and playback prefer the live stream URL (and direct sources when present) instead of accidentally building movie URLs.
+
 # Release v1.0.29 (Poster Titles & Live Channels)
 
 ## Fixes

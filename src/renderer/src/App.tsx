@@ -65,7 +65,9 @@ const LoadingScreen = ({ onComplete }: { onComplete: () => void }) => {
 
       setStatus('Syncing Live TV Channels...')
       const allLive = await client.getLiveStreams()
-      useAppStore.getState().setAllStreams('live', Array.isArray(allLive) ? allLive : [])
+      const liveList = Array.isArray(allLive) ? allLive : []
+      useAppStore.getState().setAllStreams('live', liveList)
+      console.log(`[Sync] Live channels loaded: ${liveList.length}`)
       setProgress(50)
 
       setStatus('Syncing Movies...')

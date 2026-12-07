@@ -104,38 +104,65 @@ export class XStreamClient {
   }
 
   private normalizeLive(stream: any): LiveStream {
-    const categoryIds = Array.isArray(stream?.category_ids) ? stream.category_ids.map(String) : []
+    const categoryIds: string[] = []
+    if (Array.isArray(stream?.category_ids)) {
+      stream.category_ids.forEach((id: any) => {
+        String(id)
+          .split(',')
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .forEach((part) => categoryIds.push(part))
+      })
+    } else if (stream?.category_ids != null && stream.category_ids !== '') {
+      String(stream.category_ids)
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .forEach((part) => categoryIds.push(part))
+    }
+
+    const categoryId =
+      stream?.category_id != null && stream.category_id !== ''
+        ? String(stream.category_id).split(',')[0].trim()
+        : categoryIds[0] || ''
+
     return {
       ...stream,
-      stream_id: Number(stream?.stream_id ?? 0),
-      name: stream?.name || 'Untitled',
-      category_id:
-        stream?.category_id != null && stream.category_id !== ''
-          ? String(stream.category_id)
-          : categoryIds[0] || '',
-      category_ids: categoryIds
+      stream_id: Number(stream?.stream_id ?? stream?.id ?? 0),
+      name: stream?.name || stream?.title || 'Untitled',
+      stream_icon: stream?.stream_icon || stream?.cover || '',
+      category_id: categoryId,
+      category_ids: categoryIds,
+      direct_source: stream?.direct_source || ''
     }
   }
 
+  private async loadAllLiveStreams(): Promise<LiveStream[]> {
+    if (this.allLive?.length) return this.allLive
+    const all = asCatalogArray(await this.request('get_live_streams'))
+      .map((stream) => this.normalizeLive(stream))
+      .filter((stream) => Number.isFinite(stream.stream_id) && stream.stream_id > 0)
+    this.allLive = all
+    return all
+  }
+
   async getLiveStreams(categoryId?: string): Promise<LiveStream[]> {
-    if (!categoryId) {
-      const all = asCatalogArray(await this.request('get_live_streams')).map((stream) =>
-        this.normalizeLive(stream)
-      )
-      this.allLive = all
-      return all
-    }
+    if (!categoryId) return this.loadAllLiveStreams()
 
     const streams = asCatalogArray(
       await this.request('get_live_streams', this.categoryParams(categoryId))
-    ).map((stream) => this.normalizeLive(stream))
-    if (streams.length > 0) return streams
+    )
+      .map((stream) => this.normalizeLive(stream))
+      .filter((stream) => Number.isFinite(stream.stream_id) && stream.stream_id > 0)
 
-    if (this.allLive?.length) {
-      const matched = this.allLive.filter((stream) => inCategory(stream, categoryId))
-      if (matched.length > 0) return matched
+    if (streams.length > 0) {
+      const narrowed = narrowToCategory(streams, categoryId)
+      return narrowed.length > 0 ? narrowed : streams
     }
-    return streams
+
+    const all = await this.loadAllLiveStreams()
+    const matched = all.filter((stream) => inCategory(stream, categoryId))
+    return matched.length > 0 ? matched : all
   }
 
   // VOD (Movies)
@@ -248,6 +275,10 @@ export class XStreamClient {
 
   // Live streams use ts extension
   getLiveStreamUrl(streamId: number): string {
+    const cached = this.allLive?.find((stream) => stream.stream_id === streamId)
+    if (cached?.direct_source && String(cached.direct_source).startsWith('http')) {
+      return String(cached.direct_source)
+    }
     const ext = this.streamFormat === 'm3u8' ? 'm3u8' : 'ts'
     return `${this.baseUrl}live/${this.username}/${this.password}/${streamId}.${ext}`
   }

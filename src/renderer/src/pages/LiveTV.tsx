@@ -2,9 +2,11 @@ import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { useAppStore } from '../store/useAppStore'
 import { filterByLatin } from '../utils/stringUtils'
 import { inCategory, sessionIdentity } from '../utils/catalog'
-import { Category, LiveStream } from '../types/iptv'
+import { LiveStream } from '../types/iptv'
 import { Play, Plus, Trash2, FolderPlus, ChevronRight, Grid, List, Loader2, X } from 'lucide-react'
 import { ChannelCard } from '../components/ChannelCard'
+
+const ALL_CHANNELS_ID = '__all__'
 
 const LiveTV: React.FC = () => {
   const {
@@ -17,14 +19,14 @@ const LiveTV: React.FC = () => {
     deleteCustomCategory,
     removeFromCustomCategory,
     allLiveStreams,
+    liveCategories,
+    setCategories,
+    setAllStreams,
     latinOnly
   } = useAppStore()
   const accountId = useAppStore((state) => sessionIdentity(state.session))
 
-  const [categories, setCategories] = useState<Category[]>([])
-  const [channels, setChannels] = useState<LiveStream[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [isCategoryLoading, setIsCategoryLoading] = useState(false)
+  const [isLoading, setIsLoading] = useState(false)
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [categorySearchQuery, setCategorySearchQuery] = useState('')
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
@@ -33,14 +35,26 @@ const LiveTV: React.FC = () => {
   const [epgData, setEpgData] = useState<Record<number, any>>({})
   const [showAssignModal, setShowAssignModal] = useState<LiveStream | null>(null)
 
+  const providerCategories = liveCategories.length > 0 ? liveCategories : []
+
   const allCategoriesList = useMemo(() => {
     const customs = Object.entries(customCategories).map(([id, cat]) => ({
       category_id: id,
       category_name: `⭐ ${cat.name}`,
       isCustom: true
     }))
-    return [...customs, ...categories]
-  }, [categories, customCategories])
+    const allEntry =
+      allLiveStreams.length > 0
+        ? [
+            {
+              category_id: ALL_CHANNELS_ID,
+              category_name: `All Channels (${allLiveStreams.length})`,
+              isCustom: false
+            }
+          ]
+        : []
+    return [...customs, ...allEntry, ...providerCategories]
+  }, [customCategories, providerCategories, allLiveStreams.length])
 
   const filteredCategories = useMemo(() => {
     const filtered = allCategoriesList.filter((cat) =>
@@ -49,31 +63,39 @@ const LiveTV: React.FC = () => {
     return filterByLatin(filtered, latinOnly)
   }, [allCategoriesList, categorySearchQuery, latinOnly])
 
+  const channelsForCategory = useMemo(() => {
+    if (!selectedCategory) return []
+    if (selectedCategory === ALL_CHANNELS_ID) return allLiveStreams
+    if (selectedCategory.startsWith('custom_')) {
+      const custom = customCategories[selectedCategory]
+      if (!custom) return []
+      return allLiveStreams.filter((stream) => custom.streamIds.includes(stream.stream_id))
+    }
+    const matched = allLiveStreams.filter((stream) => inCategory(stream, selectedCategory))
+    return matched.length > 0 ? matched : allLiveStreams
+  }, [allLiveStreams, selectedCategory, customCategories])
+
   const filteredChannels = useMemo(() => {
     if (searchQuery.trim() !== '') {
-      // Global Search: Search across ALL streams
       const query = searchQuery.toLowerCase()
       const filtered = allLiveStreams.filter(
         (chan) => chan.name.toLowerCase().includes(query) || chan.num?.toString().includes(query)
       )
       return filterByLatin(filtered, latinOnly)
     }
-
-    // Category Search: Search only within selected category
-    let base = channels
-    if (selectedCategory?.startsWith('custom_')) {
-      const custom = customCategories[selectedCategory]
-      if (custom) {
-        base = allLiveStreams.filter((s) => custom.streamIds.includes(s.stream_id))
-      }
-    }
-
-    return filterByLatin(base, latinOnly)
-  }, [channels, searchQuery, selectedCategory, customCategories, allLiveStreams, latinOnly])
+    return filterByLatin(channelsForCategory, latinOnly)
+  }, [channelsForCategory, searchQuery, allLiveStreams, latinOnly])
 
   const handleChannelSelect = (channel: LiveStream) => {
     if (!client) return
-    const url = client.getLiveStreamUrl(channel.stream_id)
+    const direct = (channel as any).direct_source
+    const url =
+      (typeof direct === 'string' && direct.startsWith('http') && direct) ||
+      client.getLiveStreamUrl(channel.stream_id)
+    if (!url) {
+      console.error('[LiveTV] Missing stream URL for', channel.stream_id, channel.name)
+      return
+    }
     setActiveStream({
       url,
       title: channel.name,
@@ -99,99 +121,83 @@ const LiveTV: React.FC = () => {
     }
     if (seenAccount.current === accountId) return
     seenAccount.current = accountId
-    setCategories([])
-    setChannels([])
     setSelectedCategory(null)
   }, [accountId])
 
   useEffect(() => {
     let cancelled = false
-    const fetchData = async () => {
+
+    const ensureLiveCatalog = async () => {
       if (!client) return
+
+      const hasCategories = useAppStore.getState().liveCategories.length > 0
+      const hasStreams = useAppStore.getState().allLiveStreams.length > 0
+      if (hasCategories && hasStreams) return
+
       setIsLoading(true)
       try {
-        const cats = await client.getLiveCategories()
-        if (cancelled) return
-        const list = Array.isArray(cats) ? cats : []
-        setCategories(list)
-        setSelectedCategory((current) => {
-          if (current?.startsWith('custom_')) return current
-          if (current && list.some((category) => String(category.category_id) === current)) {
-            return current
-          }
-          const stored = useAppStore.getState().allLiveStreams || []
-          const withChannels = list.find((category) =>
-            stored.some((stream) => inCategory(stream, String(category.category_id)))
-          )
-          const next = withChannels || list[0]
-          return next ? String(next.category_id) : null
-        })
+        if (!hasCategories) {
+          const cats = await client.getLiveCategories()
+          if (cancelled) return
+          setCategories('live', Array.isArray(cats) ? cats : [])
+        }
+        if (!hasStreams) {
+          const streams = await client.getLiveStreams()
+          if (cancelled) return
+          setAllStreams('live', Array.isArray(streams) ? streams : [])
+        }
       } catch (error) {
-        console.error('Failed to fetch live data', error)
+        console.error('Failed to load live catalog', error)
       } finally {
         if (!cancelled) setIsLoading(false)
       }
     }
-    fetchData()
+
+    ensureLiveCatalog()
     return () => {
       cancelled = true
     }
-  }, [client, accountId])
+  }, [client, accountId, setCategories, setAllStreams])
 
   useEffect(() => {
-    let cancelled = false
-    const fetchChannels = async () => {
-      if (!client || !selectedCategory || selectedCategory.startsWith('custom_')) {
-        if (!selectedCategory?.startsWith('custom_')) setChannels([])
-        setIsCategoryLoading(false)
-        return
+    setSelectedCategory((current) => {
+      if (current === ALL_CHANNELS_ID && allLiveStreams.length > 0) return current
+      if (current?.startsWith('custom_') && customCategories[current]) return current
+      if (current && providerCategories.some((category) => String(category.category_id) === current)) {
+        return current
       }
-      setIsCategoryLoading(true)
-      try {
-        const streams = await client.getLiveStreams(selectedCategory)
+      if (allLiveStreams.length > 0) return ALL_CHANNELS_ID
+      if (providerCategories.length > 0) return String(providerCategories[0].category_id)
+      const firstCustom = Object.keys(customCategories)[0]
+      return firstCustom || null
+    })
+  }, [providerCategories, allLiveStreams.length, customCategories])
+
+  useEffect(() => {
+    if (viewMode !== 'list' || !client || filteredChannels.length === 0) return
+    let cancelled = false
+
+    const prefetchEPG = async () => {
+      for (const chan of filteredChannels.slice(0, 10)) {
         if (cancelled) return
-        let list = Array.isArray(streams) ? streams : []
-        if (list.length === 0) {
-          const stored = useAppStore.getState().allLiveStreams || []
-          list = stored.filter((stream) => inCategory(stream, selectedCategory))
-        }
-        setChannels(list)
-
-        if (viewMode === 'list' && list.length > 0) {
-          const prefetchEPG = async () => {
-            const topStreams = list.slice(0, 10)
-
-            for (const chan of topStreams) {
-              try {
-                const epg = await client.getShortEPG(chan.stream_id)
-                if (epg?.epg_listings?.[0]) {
-                  setEpgData((prev) => ({ ...prev, [chan.stream_id]: epg.epg_listings[0] }))
-                }
-                await new Promise((r) => setTimeout(r, 400))
-              } catch (e) {}
-            }
+        try {
+          const epg = await client.getShortEPG(chan.stream_id)
+          if (epg?.epg_listings?.[0]) {
+            setEpgData((prev) => ({ ...prev, [chan.stream_id]: epg.epg_listings[0] }))
           }
-          prefetchEPG()
-        }
-      } catch (error) {
-        console.error('Failed to fetch streams', error)
-        if (!cancelled) {
-          const stored = useAppStore.getState().allLiveStreams || []
-          setChannels(stored.filter((stream) => inCategory(stream, selectedCategory!)))
-        }
-      } finally {
-        if (!cancelled) setIsCategoryLoading(false)
+        } catch {}
+        await new Promise((resolve) => setTimeout(resolve, 400))
       }
     }
-    fetchChannels()
+
+    prefetchEPG()
     return () => {
       cancelled = true
     }
-  }, [client, selectedCategory, viewMode])
+  }, [client, viewMode, selectedCategory, filteredChannels])
 
   return (
     <div className="flex h-full overflow-hidden">
-      {/* Category List (Sub-sidebar) */}
       <div className="w-72 bg-black/20 border-r border-white/5 flex flex-col h-full">
         <div className="p-6 border-b border-white/5 space-y-4">
           <div className="flex items-center justify-between">
@@ -274,9 +280,7 @@ const LiveTV: React.FC = () => {
         </div>
       </div>
 
-      {/* Channel Grid Section */}
       <div className="flex-1 overflow-y-auto custom-scrollbar p-8">
-        {/* Header Section */}
         <div className="flex items-center justify-between mb-8">
           <div>
             <h1 className="text-3xl font-black italic uppercase tracking-tighter">
@@ -290,7 +294,6 @@ const LiveTV: React.FC = () => {
           </div>
 
           <div className="flex items-center space-x-6">
-            {/* View Mode Toggles */}
             <div className="flex items-center space-x-2 bg-white/5 p-1 rounded-xl">
               <button
                 onClick={() => setViewMode('grid')}
@@ -308,22 +311,11 @@ const LiveTV: React.FC = () => {
           </div>
         </div>
 
-        {/* Content Area */}
-        {isLoading && !selectedCategory?.startsWith('custom_') ? (
+        {isLoading && allLiveStreams.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-64 space-y-4">
             <Loader2 className="w-12 h-12 text-theme animate-spin" />
             <p className="text-zinc-500 font-bold uppercase tracking-widest text-xs">
               Syncing Satellite Feed...
-            </p>
-          </div>
-        ) : isCategoryLoading ? (
-          <div className="flex flex-col items-center justify-center h-64 space-y-4 animate-in fade-in duration-300">
-            <div className="relative">
-              <Loader2 className="w-10 h-10 text-theme animate-spin" />
-              <div className="absolute inset-0 bg-theme/20 blur-xl rounded-full animate-pulse" />
-            </div>
-            <p className="text-zinc-500 font-bold uppercase tracking-[0.2em] text-[10px]">
-              Tuning frequency...
             </p>
           </div>
         ) : filteredChannels.length > 0 ? (
@@ -341,7 +333,7 @@ const LiveTV: React.FC = () => {
                 channel={chan}
                 variant={viewMode === 'list' ? 'list' : 'grid'}
                 epgTitle={epgData[chan.stream_id]?.title}
-                isCustom={selectedCategory?.startsWith('custom_') && !searchQuery}
+                isCustom={!!selectedCategory?.startsWith('custom_') && !searchQuery}
                 onSelect={() => handleChannelSelect(chan)}
                 onAdd={() => setShowAssignModal(chan)}
                 onRemove={
@@ -363,7 +355,6 @@ const LiveTV: React.FC = () => {
         )}
       </div>
 
-      {/* Assignment Modal */}
       {showAssignModal && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
           <div className="bg-[#1a1a1e] border border-white/10 p-8 rounded-[32px] w-full max-w-md shadow-2xl space-y-6">

@@ -32,12 +32,29 @@ export function asCatalogArray(data: unknown): any[] {
 
   if (data && typeof data === 'object') {
     const obj = data as Record<string, unknown>
-    if (obj.category_id != null || obj.stream_id != null || obj.series_id != null) {
-      return [obj]
-    }
-    for (const key of ['data', 'results', 'movies', 'series', 'streams', 'categories', 'vod', 'items']) {
+    // Auth payloads and other envelopes should not become a 1-item catalog.
+    if (obj.user_info != null || obj.server_info != null) return []
+
+    for (const key of [
+      'data',
+      'results',
+      'movies',
+      'series',
+      'streams',
+      'categories',
+      'vod',
+      'items',
+      'js',
+      'available_channels'
+    ]) {
       if (Array.isArray(obj[key])) return obj[key] as any[]
     }
+
+    const looksLikeItem =
+      (obj.category_id != null || obj.stream_id != null || obj.series_id != null || obj.id != null) &&
+      (obj.name != null || obj.title != null || obj.category_name != null)
+    if (looksLikeItem) return [obj]
+
     const values = Object.values(obj)
     if (
       values.length > 0 &&
